@@ -10,7 +10,7 @@ export function PageContentForm({ page, content, version, workspace, workspaceVe
   page: string; content: PageFormValue; version: string; workspace: ContentWorkspace; workspaceVersion: string;
   images: PortfolioEmailImage[]; links: InternalLinkOption[];
 }) {
-  const [value, setValue] = useState<PageFormValue>((workspace.draft ?? content) as PageFormValue);
+  const [value, setValue] = useState<PageFormValue>((page === "home" ? {...content as Record<string, PageFormValue>, ...workspace.draft as Record<string, PageFormValue> | undefined} : workspace.draft ?? content) as PageFormValue);
   const [state, action, pending] = useActionState(savePageContentAction, { success: false, message: "" });
   return <form action={action} className="mt-7 grid gap-5 border border-ink-black/15 bg-white p-5">
     <input type="hidden" name="page" value={page} /><input type="hidden" name="version" value={version} />

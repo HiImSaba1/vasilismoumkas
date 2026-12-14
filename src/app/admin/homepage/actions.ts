@@ -2,14 +2,16 @@
 import {revalidatePath} from "next/cache";
 import {redirect} from "next/navigation";
 import {requireAdmin} from "@/lib/admin-auth";
-import {homepageSettingsSchema,saveHomepageSettings} from "@/lib/homepage-settings";
+import {getHomepageSettings,homepageSettingsSchema,saveHomepageSettings} from "@/lib/homepage-settings";
 import {uploadWebsiteMedia} from "@/lib/website-media";
 
 const value=(data:FormData,key:string)=>String(data.get(key)??"").trim();
 export async function saveHomepageSettingsAction(formData:FormData){
   await requireAdmin();
   const testimonialCount=Math.min(Math.max(Number(formData.get("testimonialCount"))||1,1),12);
+  const currentHomepage=await getHomepageSettings();
   const parsed=homepageSettingsSchema.safeParse({
+    seoH1:currentHomepage.seoH1,faqHeading:currentHomepage.faqHeading,faq:currentHomepage.faq,
     seo:{title:value(formData,"seo.title"),description:value(formData,"seo.description"),image:value(formData,"seo.image"),imageAlt:value(formData,"seo.imageAlt")},
     marqueeCopy:{lines:[value(formData,"marqueeCopy.line.0"),value(formData,"marqueeCopy.line.1")],destinations:value(formData,"marqueeCopy.destinations"),keywords:Array.from({length:6},(_,index)=>value(formData,`marqueeCopy.keyword.${index}`))},
     footerCtaLines:[value(formData,"footerCta.0"),value(formData,"footerCta.1")],

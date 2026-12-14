@@ -1,4 +1,5 @@
 import "server-only";
+import {homepageFaq,homepageFaqHeading,homepageSeoH1} from "./homepage-faq";
 import {getPublishedContentSnapshot,getContentWorkspace,writeContentWorkspace} from "@/lib/content-workspace";
 import {z} from "zod";
 
@@ -20,6 +21,9 @@ const defaultFeaturedEditorial={eyebrow:"Selected stories",title:"Love, light & 
 
 const defaultMarqueeCopy={lines:publicCopy.homeStyle,destinations:publicCopy.homeDestinations,keywords:["Family","Destination","Portraits","Thessaloniki","Wedding ","Photographer"]};
 export const homepageSettingsSchema=z.object({
+  seoH1:z.string().trim().min(1).max(160).default(homepageSeoH1),
+  faqHeading:z.string().trim().min(1).max(200).default(homepageFaqHeading),
+  faq:z.array(z.object({question:z.string().trim().min(1).max(500),answer:z.string().trim().min(1).max(6000),date:z.string().max(100).default(""),hidden:z.boolean().default(false)})).max(40).default(homepageFaq),
   marqueeCopy:z.object({lines:z.array(z.string().min(1).max(500)).length(2),destinations:z.string().min(1).max(600),keywords:z.array(z.string().min(1).max(80)).length(6)}).default(defaultMarqueeCopy),
   footerCtaLines:z.array(z.string().min(1).max(500)).length(2).default(publicCopy.homeCta),
   seo:z.object({title:z.string().trim().min(5).max(160),description:z.string().trim().min(20).max(500),image:localPath.default("/vm_img/Metadata/og-main.jpg"),imageAlt:z.string().trim().min(3).max(300).default("Luxury wedding photography by Vasilis Moumkas in Greece and Italy")}),

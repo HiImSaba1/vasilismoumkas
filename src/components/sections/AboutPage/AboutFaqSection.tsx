@@ -3,7 +3,7 @@ import {contentWords} from "@/lib/content-text";
 import {InlineContent} from "@/components/ui/InlineContent";
 import { publicCopy } from "@/app/(site)/data/ApprovedPublicCopy";
 
-import React, { useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import gsap from "gsap";
 import { SplitText } from "gsap/SplitText";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -23,6 +23,7 @@ interface FaqItemProps {
 }
 
 const FaqItem = ({ item, isOpen, onToggle }: FaqItemProps) => {
+  const answerId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const questionRef = useRef<HTMLSpanElement>(null);
@@ -108,6 +109,9 @@ const FaqItem = ({ item, isOpen, onToggle }: FaqItemProps) => {
         className={`absolute inset-0 bg-ink-black z-0 -translate-y-[115%] -rotate-2 group-hover:translate-y-0 group-hover:rotate-0 ${transitionBase}`}
       />
       <button
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={answerId}
         onClick={onToggle}
         className="relative z-10 w-full flex flex-col items-start pt-6 pb-4 px-4 text-left"
       >
@@ -136,6 +140,9 @@ const FaqItem = ({ item, isOpen, onToggle }: FaqItemProps) => {
         </div>
       </button>
       <div
+        id={answerId}
+        aria-hidden={!isOpen}
+        inert={!isOpen}
         ref={contentRef}
         className="relative z-10 overflow-hidden"
         style={{ height: 0, opacity: 0 }}
@@ -177,7 +184,7 @@ const AboutFaqSection = ({items=faqAboutData,introduction=publicCopy.aboutFaqInt
       [splitH.words, splitP.lines].flat().forEach((el) => {
         const wrap = document.createElement("div");
         wrap.style.cssText =
-          "display:block; overflow:hidden; vertical-align:top;";
+          splitH.words.includes(el) ? "display:inline-block; overflow:hidden; vertical-align:top;" : "display:block; overflow:hidden; vertical-align:top;";
         el.parentNode?.insertBefore(wrap, el);
         wrap.appendChild(el);
       });
@@ -195,7 +202,8 @@ const AboutFaqSection = ({items=faqAboutData,introduction=publicCopy.aboutFaqInt
         duration: 1,
         stagger: 0.05,
         ease: "power2.out",
-      }).from(
+      });
+      if (splitP.lines.length) tl.from(
         splitP.lines,
         {
           yPercent: 105,

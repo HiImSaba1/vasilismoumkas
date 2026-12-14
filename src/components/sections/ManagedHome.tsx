@@ -1,3 +1,4 @@
+import AboutFaqSection from "@/components/sections/AboutPage/AboutFaqSection";
 import HomeHero from "@/components/sections/HomePage/HomeHero";
 import AboutSplitSectionMain from "@/components/sections/AboutPage/AboutSplitSectionMain";
 import HomeProjectsGrid from "@/components/sections/HomePage/HomeProjectsGrid";
@@ -9,7 +10,7 @@ import type {HomepageSettings} from "@/lib/homepage-settings";
 export function ManagedHome({settings}:{settings:HomepageSettings}){
   return (
     <>
-      <h1 className="sr-only">{settings.hero.accessibleTitle}</h1>
+      <h1 className="sr-only">{settings.seoH1}</h1>
       <HomeHero content={settings.hero}/>
       <HomeCurtainTransition
         featured={<AboutSplitSectionMain cards={settings.featuredCards} editorial={settings.featuredEditorial}/>}
@@ -18,6 +19,7 @@ export function ManagedHome({settings}:{settings:HomepageSettings}){
       <div className="relative z-[70] bg-off-white">
         <HomeMarqueeImages images={settings.marqueeImages} copy={settings.marqueeCopy}/>
         <HomeProjectsGrid content={settings.portfolio}/>
+        <AboutFaqSection heading={settings.faqHeading} introduction="" items={settings.faq.filter(item=>!item.hidden)}/>
         <HomeTestimonialsOnScroll content={settings.testimonials}/>
       </div>
     </>

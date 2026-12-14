@@ -15,22 +15,23 @@ export function InitialLoadProvider({ children }: { children: ReactNode }) {
   const [hasChecked, setHasChecked] = useState(false);
 
   useEffect(() => {
-    const hasLoaded = sessionStorage.getItem("hasLoadedOnce");
-    if (!hasLoaded) {
-      setIsFirstVisit(true);
-    }
-    setHasChecked(true);
+    const timer = window.setTimeout(() => {
+      let hasLoaded = false;
+      try { hasLoaded = sessionStorage.getItem("hasLoadedOnce") === "true"; } catch { /* Treat unavailable storage as a first visit. */ }
+      setIsFirstVisit(!hasLoaded);
+      setHasChecked(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const completeFirstVisit = () => {
-    sessionStorage.setItem("hasLoadedOnce", "true");
+    try { sessionStorage.setItem("hasLoadedOnce", "true"); } catch { /* Continue without persistent session storage. */ }
     setIsFirstVisit(false);
   };
 
-  if (!hasChecked) return <div className="fixed inset-0 bg-off-white z-99999" />;
-
   return (
     <InitialLoadContext.Provider value={{ isFirstVisit, completeFirstVisit }}>
+      {!hasChecked && <div className="fixed inset-0 bg-off-white z-99999" />}
       {children}
     </InitialLoadContext.Provider>
   );
