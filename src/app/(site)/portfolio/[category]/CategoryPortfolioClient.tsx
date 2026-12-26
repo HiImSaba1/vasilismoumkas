@@ -150,7 +150,7 @@ function NavigationLink({title,slug,image,label,align,isMobile}:{title:string;sl
       )}
 
       <motion.div
-        animate={{ color: activeHover ? "#ffffc4" : "#161615" }}
+        animate={{ color: activeHover ? "#9E968E" : "#3C3129" }}
         transition={{ duration: 0.4 }}
         className={`relative z-10 flex flex-col ${align === "right" ? "items-end text-right" : "items-start text-left"}`}
       >
@@ -181,7 +181,7 @@ function AllWorksButton({ isMobile }: { isMobile: boolean }) {
         className="absolute inset-0 bg-ink-black z-0"
       />
       <motion.span
-        animate={{ color: (isMobile || activeHover) ? "#ffffc4" : "#161615" }}
+        animate={{ color: (isMobile || activeHover) ? "#9E968E" : "#3C3129" }}
         transition={{ duration: 0.4 }}
         className="text-[10px] md:text-sm  uppercase tracking-widest text-center leading-tight relative z-10 font-medium"
       >

@@ -7,9 +7,9 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        "off-white": "#f8f5f0",
-        "ink-black": "#050505",
-        "soft-yellow": "#f7e27b",
+        "off-white": "#FFFBF2",
+        "ink-black": "#3C3129",
+        "soft-yellow": "#9E968E",
       },
       zIndex: {
         99: "99",

@@ -37,7 +37,7 @@ const contactSchema = z.object({
 
 type ContactFormData = z.infer<typeof contactSchema>;
 
-const inputStyles = "w-full bg-transparent text-black text-sm md:text-base outline-none placeholder:text-black/20 uppercase autofill:shadow-[0_0_0_100px_#f9f3f4_inset] autofill:[-webkit-text-fill-color:#1a1a1a]";
+const inputStyles = "w-full bg-transparent text-black text-sm md:text-base outline-none placeholder:text-black/20 uppercase autofill:shadow-[0_0_0_100px_#FFFBF2_inset] autofill:[-webkit-text-fill-color:#3C3129]";
 
 export default function ContactForm() {
   const [isPlanningOpen, setIsPlanningOpen] = useState(false);
