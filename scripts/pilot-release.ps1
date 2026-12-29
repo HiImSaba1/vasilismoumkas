@@ -2,6 +2,8 @@
 param(
  [Parameter(Mandatory)][ValidateRange(1,9999)][int]$Sprint,
  [switch]$Live,
+ [switch]$PreflightOnly,
+ [switch]$Apply033,
  [long]$ResumeRun=0
 )
 $ErrorActionPreference="Stop"
@@ -18,12 +20,73 @@ function Read-ReleaseApi([string]$Path){
 }
 $sshTarget="c179367pav@213.158.90.80"
 $sshPort=2234
-if($Live){
+if($PreflightOnly -and $Live){throw "Choose either PreflightOnly or Live."}
+if($Apply033 -and ($Live -or $PreflightOnly -or $ResumeRun)){throw "Run -Apply033 separately."}
+$root="/var/www/vhosts/sabaweb.gr/vasilismoumkas.com/releases/github-16-20261016-sprint47"
+$schemaCheck=@'
+echo 'Checking production schema'
+"$node" --env-file="$active/.env.production.local" - <<'JS'
+const {spawnSync}=require("node:child_process");
+const e=process.env;
+if(e.DB_NAME!=="next_vasilismoumkas" || !e.DB_USER || !e.DB_PASSWORD || !e.DB_HOST){
+  console.error("Unexpected production database configuration");process.exit(1);
+}
+const run=(bin,args)=>spawnSync(bin,args,{encoding:"utf8",timeout:15000,
+  env:{PATH:e.PATH,MYSQL_PWD:e.DB_PASSWORD}});
+const cli=["mariadb","mysql"].find(bin=>run(bin,["--no-defaults","--version"]).status===0);
+if(!cli){console.error("No MariaDB/MySQL CLI available in SSH. Use phpMyAdmin for diagnosis.");process.exit(1)}
+const required={
+ invoice_payments:"client_id,invoice_document_id,amount,voided_at",
+ extra_service_catalog:"catalog_key",
+ client_extra_services:"client_id,quantity,unit_price,vat_rate,price_includes_vat,status",
+ collaborators:"id",client_team_assignments:"client_id,collaborator_id",
+ client_publications:"client_id,kind,revision,stage,content,previous_record,created_at"
+};
+const sql="SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()";
+function query(statement){
+const result=run(cli,["--no-defaults","--batch","--skip-column-names","--protocol=TCP",
+ "--host="+e.DB_HOST,"--port="+(e.DB_PORT||3306),"--user="+e.DB_USER,"--database="+e.DB_NAME,"--execute="+statement]);
+if(result.status!==0){console.error("Database query failed:",result.stderr?.match(/ERROR [0-9]+/)?.[0]||"check connection");process.exit(1)}
+return new Set(result.stdout.trim().split(/\r?\n/));
+}
+let fields=query(sql);
+const apply033=false;
+if(apply033 && ![...fields].some(key=>key.startsWith("client_publications\t"))){
+ if(!fields.has("clients\tid") || Object.entries(required).some(([t,cols])=>t!=="client_publications" && cols.split(",").some(c=>!fields.has(t+"\t"+c)))){
+   console.error("Missing production prerequisites; migration stopped.");process.exit(1);
+ }
+ console.log("Applying migration 033 only");
+ query(`CREATE TABLE IF NOT EXISTS client_publications (
+ client_id CHAR(36) NOT NULL,
+ kind ENUM('contract','portal','invoice') NOT NULL,
+ revision INT UNSIGNED NOT NULL,
+ stage ENUM('draft','published') NOT NULL,
+ content JSON NOT NULL,
+ previous_record JSON NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(client_id,kind,revision),
+ FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`);
+ fields=query(sql);
+}
+for(const [table,list] of Object.entries(required)){
+ const missing=list.split(",").filter(col=>!fields.has(table+"\t"+col));
+ console.log(missing.length?"MISSING - "+table+": "+missing.join(", "):"PASS - "+table);
+ if(missing.length)process.exitCode=1;
+}
+JS
+'@
+if($Apply033){$schemaCheck=$schemaCheck.Replace("const apply033=false;","const apply033=true;")}
+if($Live -or $PreflightOnly -or $Apply033){
  # Resolve configuration locally, before pushing or starting a build.
  $target=Invoke-ReleaseTool ssh @("-G","-p","$sshPort",$sshTarget)
  if($target -notcontains "user c179367pav" -or $target -notcontains "hostname 213.158.90.80" -or $target -notcontains "port 2234"){
   throw "Unexpected SSH configuration for the Moumkas Papaki server. Nothing pushed."
  }
+ $check="set -eu; active='$root'; node=/opt/plesk/node/22/bin/node; cat '$root/.next/standalone/.next/BUILD_ID'; echo`n"+$schemaCheck+"`n"
+ $check | ssh -p $sshPort $sshTarget "LC_ALL=C sed '1s/^\xEF\xBB\xBF//' | tr -d '\015' | bash -se"
+ if($LASTEXITCODE -ne 0){throw "Production schema not verified. Nothing pushed or deployed."}
+ if($PreflightOnly -or $Apply033){return}
 }
 $origin=Invoke-ReleaseTool git @("remote","get-url","--push","origin")
 if($origin -notin @("https://github.com/$repo.git","https://github.com/$repo","git@github.com:$repo.git")){throw "Unexpected origin"}
@@ -86,7 +149,6 @@ if($archives.Count -ne 1){throw "Expected one release archive"}
 $tar=$archives[0].FullName
 $digest=(Get-FileHash -LiteralPath $tar -Algorithm SHA256).Hash.ToLowerInvariant()
 if(((Get-Content -Raw -LiteralPath "$tar.sha256").Trim() -split '\s+')[0] -ne $digest){throw "TAR checksum mismatch"}
-$root="/var/www/vhosts/sabaweb.gr/vasilismoumkas.com/releases/github-16-20261016-sprint47"
 $slot=".pilot-$number-$Sprint-"+[guid]::NewGuid().ToString("N")
 $remoteScript=@'
 set -euo pipefail
@@ -169,21 +231,7 @@ if [ -d "$runtime/public/uploads/portfolio" ]; then
 fi
 ln -sT "$portfolio" "$runtime/public/uploads/portfolio"
 ln -sT "$active/.env.production.local" "$new/.env.production.local"
-echo 'Checking production schema (read only)'
-cd "$runtime"
-"$node" --env-file="$active/.env.production.local" - <<'JS'
-const mysql=require('mysql2/promise');
-(async()=>{
- const e=process.env;
- if(e.DB_NAME!=='next_vasilismoumkas')throw Error();
- const db=await mysql.createConnection({host:e.DB_HOST,port:Number(e.DB_PORT||3306),user:e.DB_USER,password:e.DB_PASSWORD,database:e.DB_NAME});
- try{
-   await db.query('SELECT client_id,kind,revision,stage,content,previous_record FROM client_publications LIMIT 0');
-   await db.query('SELECT client_id,quantity,unit_price,vat_rate,price_includes_vat,status FROM client_extra_services LIMIT 0');
-   await db.query('SELECT client_id,amount,voided_at FROM invoice_payments LIMIT 0');
- }finally{await db.end()}
-})().catch(err=>{console.error('Schema preflight failed. Check migrations 018, 030 and 033:',err.code||'configuration');process.exitCode=1});
-JS
+# CHECK_PRODUCTION_SCHEMA
 cd "$new"
 port=$("$node" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 HOSTNAME=127.0.0.1 PORT="$port" "$node" "$new/start.js" 9>&- >"$work/probe.log" 2>&1 &
@@ -224,7 +272,7 @@ test "$(cat "$next/standalone/.next/BUILD_ID")" = "$expected"
 test "$(realpath "$next/standalone/public/uploads/portfolio")" = "$portfolio"
 echo "PASS - GitHub #$number live: $expected"
 '@
-$remote="active='$root'; slot='$slot'; number='$number'; digest='$digest'`n"+$remoteScript
+$remote="active='$root'; slot='$slot'; number='$number'; digest='$digest'`n"+$remoteScript.Replace('# CHECK_PRODUCTION_SCHEMA',$schemaCheck)
 $remote | ssh -p $sshPort $sshTarget "LC_ALL=C sed '1s/^\xEF\xBB\xBF//' | tr -d '\015' | bash -n"
 if($LASTEXITCODE -ne 0){throw "Remote script syntax failed"}
 & ssh -p $sshPort $sshTarget "cd '$root' && test -f .next/standalone/.next/BUILD_ID && mkdir -m 700 '$slot'"
