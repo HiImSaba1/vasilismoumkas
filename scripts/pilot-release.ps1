@@ -3,6 +3,7 @@ param(
  [Parameter(Mandatory)][ValidateRange(1,9999)][int]$Sprint,
  [switch]$Live,
  [switch]$PreflightOnly,
+ [switch]$VerifyLiveOnly,
  [switch]$Apply033,
  [long]$ResumeRun=0
 )
@@ -23,6 +24,49 @@ $sshPort=2234
 if($PreflightOnly -and $Live){throw "Choose either PreflightOnly or Live."}
 if($Apply033 -and ($Live -or $PreflightOnly -or $ResumeRun)){throw "Run -Apply033 separately."}
 $root="/var/www/vhosts/sabaweb.gr/vasilismoumkas.com/releases/github-16-20261016-sprint47"
+$verifyFunctions=@'
+verify(){
+  local url="$1" dir="$2" attempt health manifest match token
+  for ((attempt=1; attempt<=attempts; attempt++)); do
+    if [ -n "$probe" ]; then kill -0 "$probe" || return 1; fi
+    token="release=$number-$(date +%s)-$attempt"
+    health=$(curl -sS --max-time 10 -w '%{http_code}' "$url/api/health?$token" -o "$work/health.json") || health=error
+    manifest=$(curl -sS --max-time 10 -w '%{http_code}' "$url/_next/static/$expected/_buildManifest.js?$token" -o "$work/manifest") || manifest=error
+    match=no
+    if [ "$manifest" = 200 ] && cmp -s "$work/manifest" "$dir/standalone/.next/static/$expected/_buildManifest.js"; then match=yes; fi
+    echo "Attempt $attempt: health HTTP $health, manifest HTTP $manifest, exact match $match"
+    if [ "$health" = 200 ] && [ "$match" = yes ] && grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$work/health.json"; then
+      return 0
+    fi
+    if [ "$attempt" -lt "$attempts" ]; then sleep 2; fi
+  done
+  return 1
+}
+'@
+if($VerifyLiveOnly){
+ if($Live -or $Apply033 -or $ResumeRun -or $PreflightOnly){throw "Run -VerifyLiveOnly separately."}
+ $inspect=@'
+cd "$active"
+expected=$(cat .next/standalone/.next/BUILD_ID)
+echo "Disk BUILD_ID: $expected"
+[[ "$expected" =~ ^[a-zA-Z0-9_-]+$ ]]
+work=$(mktemp -d)
+trap 'rm -f -- "$work/health.json" "$work/manifest"; rmdir -- "$work"' EXIT
+probe=''
+number=verify
+attempts=3
+site=https://vasilismoumkas.com
+status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$site/?verify=$(date +%s)")
+echo "Homepage HTTP $status"
+verify "$site" "$active/.next"
+test "$status" = 200
+echo "PASS - live health, homepage and served manifest match disk: $expected"
+'@
+ $body="set -euo pipefail; active='$root'`n"+$verifyFunctions+"`n"+$inspect+"`n"
+ $body | ssh -p $sshPort $sshTarget "LC_ALL=C sed '1s/^\xEF\xBB\xBF//' | tr -d '\015' | bash -se"
+ if($LASTEXITCODE -ne 0){throw "Live verification failed. No deployment attempted."}
+ return
+}
 $schemaCheck=@'
 echo 'Checking production schema'
 "$node" --env-file="$active/.env.production.local" - <<'JS'
@@ -115,9 +159,22 @@ if(!$runId){
 if(!$runId){throw "No matching run. Check GitHub Actions before retrying."}
 Write-Host "Run $runId for $sha. Resume with -ResumeRun $runId"
 $run=Read-ReleaseApi "actions/runs/$runId"
+if($ResumeRun -and $run.head_sha -ne $sha){
+ # Allow exactly one committed deployment-script fix after the artifact build.
+ $parent=Invoke-ReleaseTool git @("rev-parse","HEAD^")
+ if($run.head_sha -ne $parent){throw "Resume run is not from HEAD or its immediate parent."}
+ $changed=@(Invoke-ReleaseTool git @("diff","--name-only",$parent,$sha,"--"))
+ if($changed.Count -ne 1 -or $changed[0] -cne "scripts/pilot-release.ps1"){throw "Application changes require a fresh build."}
+ $sha=$parent
+ Write-Host "Resuming verified application commit $sha with local release-script fix only."
+}
 if($run.path -ne ".github/workflows/$workflow" -or $run.head_sha -ne $sha -or $run.head_branch -ne "main" -or $run.event -ne "workflow_dispatch"){throw "Run mismatch"}
-& gh run watch $runId --repo $repo --exit-status --interval 10
-if($LASTEXITCODE -ne 0){throw "Build failed or interrupted"}
+if($run.status -eq "completed"){
+ if($run.conclusion -ne "success"){throw "Cannot deploy unsuccessful run."}
+}else{
+ & gh run watch $runId --repo $repo --exit-status --interval 10
+ if($LASTEXITCODE -ne 0){throw "Build failed or interrupted"}
+}
 $number=$run.run_number
 $name="moumkas-papaki-standalone-$number-$sha"
 $items=@((Read-ReleaseApi "actions/runs/$runId/artifacts").artifacts | Where-Object {$_.name -eq $name -and !$_.expired})
@@ -125,6 +182,9 @@ if($items.Count -ne 1 -or $items[0].digest -notmatch '^sha256:[a-f0-9]{64}$'){th
 $hash=$items[0].digest.Substring(7)
 $folder=New-Item -ItemType Directory -Force -Path "artifacts/releases/$runId"
 $zip=Join-Path $folder.FullName "$name.zip"
+if((Test-Path -LiteralPath $zip -PathType Leaf) -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -eq $hash){
+ Write-Host "Reusing verified GitHub ZIP."
+}else{
 # Native binary output must bypass Windows PowerShell text redirection.
 $process=New-Object System.Diagnostics.Process
 $process.StartInfo.FileName=(Get-Command gh.exe).Source
@@ -138,6 +198,7 @@ try{
  $process.WaitForExit()
  if($process.ExitCode -ne 0){throw "Download failed"}
 }finally{$file.Dispose();$process.Dispose()}
+}
 if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $hash){throw "Artifact digest mismatch"}
 Write-Host "Verified $zip"
 if(!$Live){return}
@@ -236,19 +297,8 @@ cd "$new"
 port=$("$node" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 HOSTNAME=127.0.0.1 PORT="$port" "$node" "$new/start.js" 9>&- >"$work/probe.log" 2>&1 &
 probe=$!
-verify(){
-  local url="$1" dir="$2" attempt
-  for attempt in {1..20}; do
-    if [ -n "$probe" ]; then kill -0 "$probe" || return 1; fi
-    if curl -fs --max-time 10 "$url/_next/static/$expected/_buildManifest.js?$slot-$attempt" -o "$work/manifest" &&
-       cmp -s "$work/manifest" "$dir/standalone/.next/static/$expected/_buildManifest.js" &&
-       curl -fs --max-time 10 "$url/api/health?$slot-$attempt" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
-      return 0
-    fi
-    sleep 2
-  done
-  return 1
-}
+# VERIFY_FUNCTIONS
+attempts=20
 echo "Checking candidate $expected"
 verify "http://127.0.0.1:$port" "$new/.next"
 curl -fsS --max-time 20 "http://127.0.0.1:$port/" -o /dev/null
@@ -264,7 +314,7 @@ touch tmp/restart.txt
 echo 'Checking live release'
 verify "$site" "$next"
 for route in / /about /contact /portfolio/wedding; do
-  status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$site$route?$slot")
+  status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$site$route?release=$number-$(date +%s)")
   echo "$route HTTP $status"
   test "$status" = 200
 done
@@ -272,7 +322,7 @@ test "$(cat "$next/standalone/.next/BUILD_ID")" = "$expected"
 test "$(realpath "$next/standalone/public/uploads/portfolio")" = "$portfolio"
 echo "PASS - GitHub #$number live: $expected"
 '@
-$remote="active='$root'; slot='$slot'; number='$number'; digest='$digest'`n"+$remoteScript.Replace('# CHECK_PRODUCTION_SCHEMA',$schemaCheck)
+$remote="active='$root'; slot='$slot'; number='$number'; digest='$digest'`n"+$remoteScript.Replace('# CHECK_PRODUCTION_SCHEMA',$schemaCheck).Replace('# VERIFY_FUNCTIONS',$verifyFunctions)
 $remote | ssh -p $sshPort $sshTarget "LC_ALL=C sed '1s/^\xEF\xBB\xBF//' | tr -d '\015' | bash -n"
 if($LASTEXITCODE -ne 0){throw "Remote script syntax failed"}
 & ssh -p $sshPort $sshTarget "cd '$root' && test -f .next/standalone/.next/BUILD_ID && mkdir -m 700 '$slot'"
