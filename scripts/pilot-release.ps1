@@ -35,6 +35,10 @@ verify(){
     match=no
     if [ "$manifest" = 200 ] && cmp -s "$work/manifest" "$dir/standalone/.next/static/$expected/_buildManifest.js"; then match=yes; fi
     echo "Attempt $attempt: health HTTP $health, manifest HTTP $manifest, exact match $match"
+    if [ "$health" = 403 ] && [ "$manifest" = 403 ] && [ "$attempt" -ge 3 ]; then
+      echo 'Both endpoints denied access; stopping repeated requests.'
+      return 1
+    fi
     if [ "$health" = 200 ] && [ "$match" = yes ] && grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$work/health.json"; then
       return 0
     fi
@@ -160,9 +164,10 @@ if(!$runId){throw "No matching run. Check GitHub Actions before retrying."}
 Write-Host "Run $runId for $sha. Resume with -ResumeRun $runId"
 $run=Read-ReleaseApi "actions/runs/$runId"
 if($ResumeRun -and $run.head_sha -ne $sha){
- # Allow exactly one committed deployment-script fix after the artifact build.
- $parent=Invoke-ReleaseTool git @("rev-parse","HEAD^")
- if($run.head_sha -ne $parent){throw "Resume run is not from HEAD or its immediate parent."}
+ # Only resume an ancestor whose application tree still matches HEAD.
+ $parent=$run.head_sha
+ if($parent -notmatch '^[a-f0-9]{40}$'){throw "Invalid GitHub commit"}
+ Invoke-ReleaseTool git @("merge-base","--is-ancestor",$parent,$sha)
  $changed=@(Invoke-ReleaseTool git @("diff","--name-only",$parent,$sha,"--"))
  if($changed.Count -ne 1 -or $changed[0] -cne "scripts/pilot-release.ps1"){throw "Application changes require a fresh build."}
  $sha=$parent
@@ -275,7 +280,9 @@ for entry in ./start.js ./.next/standalone/server.js ./.next/standalone/.next/BU
   grep -Fxq "$entry" "$work/entries"
 done
 mkdir "$work/new"
-tar -xzf "$work/release.tar.gz" -C "$work/new" --no-same-owner
+# Keep the private workspace at 0700, but let the packaged runtime retain
+# normal web-readable permissions when moved into the Passenger app root.
+(umask 022; tar -xzf "$work/release.tar.gz" -C "$work/new" --no-same-owner --no-same-permissions)
 unlink "$work/release.tar.gz"
 new="$work/new"
 runtime="$new/.next/standalone"
@@ -285,6 +292,12 @@ test "$expected" != "$previous"
 grep -Fxq "Release: github-$number" "$new/PAPAKI_RELEASE_README.txt"
 test -f "$new/start.js"
 test -f "$runtime/.next/static/$expected/_buildManifest.js"
+stat -c 'Current mode %a %n' "$next" "$next/standalone" "$next/standalone/server.js"
+stat -c 'Candidate mode %a %n' "$new/.next" "$runtime" "$runtime/server.js"
+for path in .next .next/standalone .next/standalone/.next .next/standalone/.next/static; do
+  test ! -L "$new/$path"
+  chmod --reference="$active/$path" "$new/$path"
+done
 mkdir -p "$runtime/public/uploads"
 test "$(realpath "$runtime/public/uploads")" = "$runtime/public/uploads"
 if [ -d "$runtime/public/uploads/portfolio" ]; then
@@ -304,7 +317,7 @@ verify "http://127.0.0.1:$port" "$new/.next"
 curl -fsS --max-time 20 "http://127.0.0.1:$port/" -o /dev/null
 stop_probe
 cd "$active"
-mkdir -p tmp
+(umask 022; mkdir -p tmp)
 cp -p start.js "$work/previous.js"
 test "$(cat "$next/standalone/.next/BUILD_ID")" = "$previous"
 mv -T "$next" "$work/previous"
