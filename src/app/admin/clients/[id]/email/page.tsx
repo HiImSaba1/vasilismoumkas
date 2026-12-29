@@ -45,7 +45,7 @@ export default async function ClientEmailPage({ params, searchParams }: {
   return <main className="px-5 py-8 sm:px-8 lg:px-10 lg:py-12">
     <AdminPageHeader eyebrow="Client communication" title={`Email · ${client.coupleNames}`} description={`Preview, choose EL or EN, edit and send one approved ${client.eventType} template to ${client.email ?? "a missing client email"}.`} action={<Link href={`/admin/clients/${client.id}`} className="border border-ink-black/20 px-4 py-3 text-sm  uppercase">← Client workspace</Link>}/>
     <section className="mt-8 border border-ink-black/20 bg-[#f7f3e9] p-6">
-      <ClientEmailComposer key={initialTemplateId ?? "no-template"} client={client} templatesByLocale={templatesByLocale} defaultLocale={defaultLocale} initialTemplateId={initialTemplateId} smtpReady={smtpConfigured()} portalUrl={portalUrl} offerUrl={offerUrl} financialValues={clientEmailFinancialValues(invoice?.invoiceTotal??0)} emailImages={emailImages}/>
+      <ClientEmailComposer key={initialTemplateId ?? "no-template"} client={client} templatesByLocale={templatesByLocale} defaultLocale={defaultLocale} initialTemplateId={initialTemplateId} smtpReady={smtpConfigured()} portalUrl={portalUrl} offerUrl={offerUrl} financialValues={clientEmailFinancialValues(invoice?.figures)} emailImages={emailImages}/>
     </section>
   </main>;
 }

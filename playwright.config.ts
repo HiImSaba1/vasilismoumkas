@@ -18,6 +18,7 @@ export default defineConfig({
     {name:"mobile-390",use:{browserName:"chromium",viewport:{width:390,height:844}}},
     {name:"mobile-430",use:{browserName:"chromium",viewport:{width:430,height:932}}},
     {name:"iphone-webkit",use:{...devices["iPhone 13"]}},
+    {name:"pilot-tablet",use:{browserName:"chromium",viewport:{width:768,height:1024}}},
     {name:"desktop",use:{browserName:"chromium",viewport:{width:1440,height:1000}}},
   ],
   webServer:process.env.PLAYWRIGHT_BASE_URL?undefined:{command:"node scripts/start-playwright-server.mjs",url:baseURL,reuseExistingServer:false,timeout:180_000,stdout:"pipe",stderr:"pipe"},

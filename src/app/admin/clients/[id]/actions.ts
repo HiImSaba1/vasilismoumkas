@@ -7,7 +7,8 @@ import { updateClient } from "@/lib/clients";
 import { createQuestionnaireLink } from "@/lib/questionnaires";
 import { addInvoicePayment,updateInvoicePayment,voidInvoicePayment } from "@/lib/invoice-payments";
 import { storeClientFile } from "@/lib/client-files";
-import { updateClientInvoiceTerms,updateClientTextDocument } from "@/lib/client-document-overrides";
+import { updateClientTextDocument } from "@/lib/client-document-overrides";
+import {writePublication} from "@/lib/client-publications";
 import { revalidateAdminWorkflow } from "@/lib/admin-workflow-revalidation";
 import { stopOfferFollowups } from "@/lib/automations";
 import { saveClientExtra } from "@/lib/client-extras";
@@ -47,11 +48,23 @@ export async function voidInvoicePaymentAction(_state:InvoicePaymentActionState,
 
 const documentStatus=z.enum(["draft","sent"]);
 const refreshClientWorkspace=(clientId:string)=>{revalidatePath(`/admin/clients/${clientId}`);revalidatePath(`/admin/clients/${clientId}/email`);revalidateAdminWorkflow({clientId})};
-export async function saveClientContractAction(formData:FormData){await requireAdmin();const input=z.object({clientId:id,status:documentStatus,contractText:z.string().trim().min(50).max(100000)}).parse(Object.fromEntries(formData));await updateClientTextDocument({clientId:input.clientId,type:"contract",status:input.status,data:{contract_text:input.contractText}});refreshClientWorkspace(input.clientId)}
+
 export async function saveClientQuestionnaireAction(formData:FormData){await requireAdmin();const input=z.object({clientId:id,status:documentStatus,instructions:z.string().trim().max(5000),customQuestions:z.string().trim().max(12000)}).parse(Object.fromEntries(formData));const questions=input.customQuestions.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).slice(0,20).map(line=>{const[label,...help]=line.split("|");return{label:label.trim().slice(0,180),help:help.join("|").trim().slice(0,400)}}).filter(item=>item.label);await updateClientTextDocument({clientId:input.clientId,type:"questionnaire",status:input.status,data:{instructions:input.instructions,custom_questions:JSON.stringify(questions)}});refreshClientWorkspace(input.clientId)}
-export async function saveClientInvoiceTermsAction(formData:FormData){await requireAdmin();const input=z.object({clientId:id,collectionName:z.string().trim().min(1).max(255),total:z.coerce.number().positive().max(99999999.99),vatRate:z.coerce.number().min(0).max(100),depositPercentage:z.coerce.number().min(0).max(100)}).parse(Object.fromEntries(formData));await updateClientInvoiceTerms(input);refreshClientWorkspace(input.clientId)}
+
 export async function stopClientFollowupsAction(formData:FormData){await requireAdmin();const clientId=id.parse(formData.get("clientId"));await stopOfferFollowups({clientId});refreshClientWorkspace(clientId);revalidatePath("/admin/automations")}
 
 export async function saveClientExtraAction(_state:ClientModuleActionState,formData:FormData):Promise<ClientModuleActionState>{try{await requireAdmin();const input=z.object({id:z.union([z.literal(""),id]).optional(),clientId:id,catalogKey:z.string().trim().max(80).optional(),titleEl:z.string().trim().max(255).optional(),titleEn:z.string().trim().max(255).optional(),descriptionEl:optional(5000),descriptionEn:optional(5000),coverageScope:optional(500),quantity:z.coerce.number().positive().max(1000),unitPrice:z.coerce.number().min(0).max(99999999.99),vatRate:z.coerce.number().min(0).max(100),priceIncludesVat:checked,status:z.enum(["proposed","agreed","cancelled"]),showInPortal:checked,internalNote:optional(5000)}).parse(Object.fromEntries(formData));await saveClientExtra({...input,id:input.id||undefined,catalogKey:input.catalogKey||null},actor());refreshClientWorkspace(input.clientId);return{success:true,message:input.id?"Extra service updated.":"Extra service added."}}catch(error){return{success:false,message:error instanceof z.ZodError?(error.issues[0]?.message??"Invalid extra service."):error instanceof Error?error.message:"Unable to save extra service."}}}
 
 export async function saveTeamAssignmentAction(_state:ClientModuleActionState,formData:FormData):Promise<ClientModuleActionState>{try{await requireAdmin();const input=z.object({id:z.union([z.literal(""),id]).optional(),clientId:id,collaboratorId:z.union([z.literal(""),id]).optional(),fullName:z.string().trim().max(255).optional(),email:z.union([z.literal(""),z.email().max(320)]).optional(),phone:z.string().trim().max(60).optional(),role:z.enum(["lead-photographer","second-photographer","lead-videographer","second-videographer","custom"]),customRole:optional(255),status:z.enum(["pending","confirmed","cancelled"]),coverageStart:z.string().regex(/^$|^\d{2}:\d{2}$/),coverageEnd:z.string().regex(/^$|^\d{2}:\d{2}$/),meetingPoint:optional(500),internalInstructions:optional(5000),shareInternalInstructions:checked,fee:z.union([z.literal(""),z.coerce.number().min(0).max(99999999.99)]).transform(value=>value===""?null:value),feeVatStatus:z.enum(["unspecified","included","excluded"]),travelTerms:optional(5000),deliverables:optional(5000),deliverablesDue:optional(500),additionalCoverage:optional(5000),showNameInPortal:checked,showContactInPortal:checked}).parse(Object.fromEntries(formData));const result=await saveTeamAssignment({...input,id:input.id||undefined,collaboratorId:input.collaboratorId||null,email:input.email||null,phone:input.phone||null,coverageStart:input.coverageStart||null,coverageEnd:input.coverageEnd||null},actor());refreshClientWorkspace(input.clientId);const warning=result.conflicts.length?` Warning: this collaborator also has ${result.conflicts.join(", ")}.`:"";return{success:true,message:`${input.id?"Coverage assignment updated.":"Collaborator assigned."}${warning}`}}catch(error){return{success:false,message:error instanceof z.ZodError?(error.issues[0]?.message??"Invalid coverage assignment."):error instanceof Error?error.message:"Unable to save coverage assignment."}}}
+export async function savePublicationAction(form:FormData){
+  await requireAdmin();
+  try{
+    const result=await writePublication(form);
+    refreshClientWorkspace(result.clientId);
+    return result.stage;
+  }catch(error){
+    if(error instanceof z.ZodError)return "Check the document fields.";
+    if(error instanceof Error && error.message==="Stale revision")return "Another revision exists. Copy your edits before reloading.";
+    return "Could not save. Check the document status, active portal and payment total.";
+  }
+}

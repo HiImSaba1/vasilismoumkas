@@ -1,0 +1,239 @@
+[CmdletBinding()]
+param(
+ [Parameter(Mandatory)][ValidateRange(1,9999)][int]$Sprint,
+ [switch]$Live,
+ [long]$ResumeRun=0
+)
+$ErrorActionPreference="Stop"
+Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+$repo="HiImSaba1/vasilismoumkas"
+$workflow="papaki-standalone-release.yml"
+function Invoke-ReleaseTool([string]$Tool,[string[]]$Arguments){
+ $output=& $Tool @Arguments
+ if($LASTEXITCODE -ne 0){throw "$Tool failed ($LASTEXITCODE)"}
+ return $output
+}
+function Read-ReleaseApi([string]$Path){
+ (Invoke-ReleaseTool gh @("api","repos/$repo/$Path")) | ConvertFrom-Json
+}
+$sshTarget="c179367pav@213.158.90.80"
+$sshPort=2234
+if($Live){
+ # Resolve configuration locally, before pushing or starting a build.
+ $target=Invoke-ReleaseTool ssh @("-G","-p","$sshPort",$sshTarget)
+ if($target -notcontains "user c179367pav" -or $target -notcontains "hostname 213.158.90.80" -or $target -notcontains "port 2234"){
+  throw "Unexpected SSH configuration for the Moumkas Papaki server. Nothing pushed."
+ }
+}
+$origin=Invoke-ReleaseTool git @("remote","get-url","--push","origin")
+if($origin -notin @("https://github.com/$repo.git","https://github.com/$repo","git@github.com:$repo.git")){throw "Unexpected origin"}
+if((Invoke-ReleaseTool git @("branch","--show-current")) -ne "main"){throw "Use main"}
+$sha=Invoke-ReleaseTool git @("rev-parse","HEAD")
+$dirty=Invoke-ReleaseTool git @("status","--porcelain","--untracked-files=normal")
+foreach($entry in $dirty){
+ if($entry -cmatch '^ D [^/]+\.md$|^\?\? ([^/]+\.md|deliverables/|public/email/|scripts/build-papaki-linux-release\.sh\.sprint37-backup|scripts/preview-email-design-2026-10-31\.mjs)$'){continue}
+ throw "Uncommitted release changes. Review git status first."
+}
+if((Invoke-ReleaseTool git @("ls-files")) | Where-Object {$_ -match '(^|/)(\.env($|\.)|storage/client-files/|client_emails_as_source_of_truth\.txt|artifacts/|tmp/)' -and $_ -notmatch '\.example$'}){throw "Review tracked private files before push."}
+Invoke-ReleaseTool gh @("auth","status","--active") | Out-Null
+$runs="actions/workflows/$workflow/runs?branch=main&event=workflow_dispatch&per_page=30"
+$runId=$ResumeRun
+if(!$runId){
+ $prior=@((Read-ReleaseApi $runs).workflow_runs | ForEach-Object {$_.id})
+ Invoke-ReleaseTool git @("push","origin","${sha}:refs/heads/main")
+ Invoke-ReleaseTool gh @("workflow","run",$workflow,"--repo",$repo,"--ref","main")
+ for($i=0;$i -lt 30 -and !$runId;$i++){
+  Start-Sleep -Seconds 4
+  $matchesFound=@((Read-ReleaseApi $runs).workflow_runs | Where-Object {$_.head_sha -eq $sha -and $_.id -notin $prior})
+  if($matchesFound.Count -gt 1){throw "Ambiguous runs. Use -ResumeRun with the intended run ID."}
+  if($matchesFound.Count){$runId=$matchesFound[0].id}
+ }
+}
+if(!$runId){throw "No matching run. Check GitHub Actions before retrying."}
+Write-Host "Run $runId for $sha. Resume with -ResumeRun $runId"
+$run=Read-ReleaseApi "actions/runs/$runId"
+if($run.path -ne ".github/workflows/$workflow" -or $run.head_sha -ne $sha -or $run.head_branch -ne "main" -or $run.event -ne "workflow_dispatch"){throw "Run mismatch"}
+& gh run watch $runId --repo $repo --exit-status --interval 10
+if($LASTEXITCODE -ne 0){throw "Build failed or interrupted"}
+$number=$run.run_number
+$name="moumkas-papaki-standalone-$number-$sha"
+$items=@((Read-ReleaseApi "actions/runs/$runId/artifacts").artifacts | Where-Object {$_.name -eq $name -and !$_.expired})
+if($items.Count -ne 1 -or $items[0].digest -notmatch '^sha256:[a-f0-9]{64}$'){throw "Missing unique verified artifact"}
+$hash=$items[0].digest.Substring(7)
+$folder=New-Item -ItemType Directory -Force -Path "artifacts/releases/$runId"
+$zip=Join-Path $folder.FullName "$name.zip"
+# Native binary output must bypass Windows PowerShell text redirection.
+$process=New-Object System.Diagnostics.Process
+$process.StartInfo.FileName=(Get-Command gh.exe).Source
+$process.StartInfo.Arguments="api repos/$repo/actions/artifacts/$($items[0].id)/zip"
+$process.StartInfo.UseShellExecute=$false
+$process.StartInfo.RedirectStandardOutput=$true
+$file=[IO.File]::Create($zip)
+try{
+ $null=$process.Start()
+ $process.StandardOutput.BaseStream.CopyTo($file)
+ $process.WaitForExit()
+ if($process.ExitCode -ne 0){throw "Download failed"}
+}finally{$file.Dispose();$process.Dispose()}
+if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $hash){throw "Artifact digest mismatch"}
+Write-Host "Verified $zip"
+if(!$Live){return}
+if("$number" -notmatch '^[0-9]+$'){throw "Invalid run number"}
+$extract=Join-Path $folder.FullName ([guid]::NewGuid().ToString())
+Expand-Archive -LiteralPath $zip -DestinationPath $extract
+$archives=@(Get-ChildItem -LiteralPath $extract -File -Filter "moumkas-papaki-standalone-github-$number-*.tar.gz")
+if($archives.Count -ne 1){throw "Expected one release archive"}
+$tar=$archives[0].FullName
+$digest=(Get-FileHash -LiteralPath $tar -Algorithm SHA256).Hash.ToLowerInvariant()
+if(((Get-Content -Raw -LiteralPath "$tar.sha256").Trim() -split '\s+')[0] -ne $digest){throw "TAR checksum mismatch"}
+$root="/var/www/vhosts/sabaweb.gr/vasilismoumkas.com/releases/github-16-20261016-sprint47"
+$slot=".pilot-$number-$Sprint-"+[guid]::NewGuid().ToString("N")
+$remoteScript=@'
+set -euo pipefail
+umask 077
+cd "$active"
+test "$(pwd -P)" = "$active"
+test -d "$slot" && test ! -L "$slot"
+test "$(realpath "$slot")" = "$active/$slot"
+exec 9>.pilot-release.lock
+flock -n 9 || { echo 'Another deployment is running'; exit 1; }
+work="$active/$slot"
+next="$active/.next"
+portfolio='/var/www/vhosts/sabaweb.gr/vasilismoumkas.com/public/uploads/portfolio'
+site=https://vasilismoumkas.com
+node=/opt/plesk/node/22/bin/node
+probe=''
+stop_probe(){
+  if [ -n "$probe" ]; then kill "$probe" 2>/dev/null || true; wait "$probe" || true; probe=''; fi
+}
+finish(){
+  rc=$?
+  trap - EXIT HUP INT TERM
+  stop_probe
+  if [ "$rc" != 0 ] && [ -d "$work/previous" ]; then
+    echo 'Verification failed; restoring previous runtime'
+    if [ -e "$next" ]; then mv -T -- "$next" "$work/failed"; fi
+    mv -T -- "$work/previous" "$next"
+    cp -p "$work/previous.js" start.js
+    touch tmp/restart.txt
+    echo 'Previous runtime restored; verify health.'
+  fi
+  if [ -n "$slot" ] && [[ "$slot" =~ ^\.pilot-[0-9]+-[0-9]+-[a-f0-9]{32}$ ]] &&
+     [ "$(realpath "$work")" = "$active/$slot" ] && [ -f "$next/standalone/.next/BUILD_ID" ]; then
+    rm -rf --one-file-system -- "$work"
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+test -x "$node"
+test -f .env.production.local
+test -d "$next" && test ! -L "$next"
+test -f start.js && test ! -L start.js
+previous=$(cat "$next/standalone/.next/BUILD_ID")
+test -n "$previous"
+echo "Current build: $previous"
+test -d "$portfolio"
+test "$(realpath "$next/standalone/public/uploads/portfolio")" = "$portfolio"
+# Never discard locally stored uploads during runtime cleanup.
+uploads="$next/standalone/public/uploads"
+test ! -L "$uploads"
+test -L "$uploads/portfolio"
+other=$(find "$uploads" -path "$uploads/portfolio.packaged" -prune -o -type f -print -quit)
+if [ -n "$other" ]; then
+  echo 'Local uploads found inside runtime. Review before switching.'; exit 1
+fi
+printf '%s  %s\n' "$digest" "$work/release.tar.gz" | sha256sum -c -
+tar -tzf "$work/release.tar.gz" > "$work/entries"
+if grep -Eq '(^/|(^|/)\.\.(/|$)|(^|/)\.env($|[./]))' "$work/entries"; then
+  echo 'Unexpected archive path or environment file'; exit 1
+fi
+for entry in ./start.js ./.next/standalone/server.js ./.next/standalone/.next/BUILD_ID; do
+  grep -Fxq "$entry" "$work/entries"
+done
+mkdir "$work/new"
+tar -xzf "$work/release.tar.gz" -C "$work/new" --no-same-owner
+unlink "$work/release.tar.gz"
+new="$work/new"
+runtime="$new/.next/standalone"
+expected=$(cat "$runtime/.next/BUILD_ID")
+[[ "$expected" =~ ^[a-zA-Z0-9_-]+$ ]]
+test "$expected" != "$previous"
+grep -Fxq "Release: github-$number" "$new/PAPAKI_RELEASE_README.txt"
+test -f "$new/start.js"
+test -f "$runtime/.next/static/$expected/_buildManifest.js"
+mkdir -p "$runtime/public/uploads"
+test "$(realpath "$runtime/public/uploads")" = "$runtime/public/uploads"
+if [ -d "$runtime/public/uploads/portfolio" ]; then
+  mv -T "$runtime/public/uploads/portfolio" "$work/packaged-portfolio"
+fi
+ln -sT "$portfolio" "$runtime/public/uploads/portfolio"
+ln -sT "$active/.env.production.local" "$new/.env.production.local"
+echo 'Checking production schema (read only)'
+cd "$runtime"
+"$node" --env-file="$active/.env.production.local" - <<'JS'
+const mysql=require('mysql2/promise');
+(async()=>{
+ const e=process.env;
+ if(e.DB_NAME!=='next_vasilismoumkas')throw Error();
+ const db=await mysql.createConnection({host:e.DB_HOST,port:Number(e.DB_PORT||3306),user:e.DB_USER,password:e.DB_PASSWORD,database:e.DB_NAME});
+ try{
+   await db.query('SELECT client_id,kind,revision,stage,content,previous_record FROM client_publications LIMIT 0');
+   await db.query('SELECT client_id,quantity,unit_price,vat_rate,price_includes_vat,status FROM client_extra_services LIMIT 0');
+   await db.query('SELECT client_id,amount,voided_at FROM invoice_payments LIMIT 0');
+ }finally{await db.end()}
+})().catch(err=>{console.error('Schema preflight failed. Check migrations 018, 030 and 033:',err.code||'configuration');process.exitCode=1});
+JS
+cd "$new"
+port=$("$node" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+HOSTNAME=127.0.0.1 PORT="$port" "$node" "$new/start.js" 9>&- >"$work/probe.log" 2>&1 &
+probe=$!
+verify(){
+  local url="$1" dir="$2" attempt
+  for attempt in {1..20}; do
+    if [ -n "$probe" ]; then kill -0 "$probe" || return 1; fi
+    if curl -fs --max-time 10 "$url/_next/static/$expected/_buildManifest.js?$slot-$attempt" -o "$work/manifest" &&
+       cmp -s "$work/manifest" "$dir/standalone/.next/static/$expected/_buildManifest.js" &&
+       curl -fs --max-time 10 "$url/api/health?$slot-$attempt" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+echo "Checking candidate $expected"
+verify "http://127.0.0.1:$port" "$new/.next"
+curl -fsS --max-time 20 "http://127.0.0.1:$port/" -o /dev/null
+stop_probe
+cd "$active"
+mkdir -p tmp
+cp -p start.js "$work/previous.js"
+test "$(cat "$next/standalone/.next/BUILD_ID")" = "$previous"
+mv -T "$next" "$work/previous"
+mv -T "$new/.next" "$next"
+cp -p "$new/start.js" start.js
+touch tmp/restart.txt
+echo 'Checking live release'
+verify "$site" "$next"
+for route in / /about /contact /portfolio/wedding; do
+  status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$site$route?$slot")
+  echo "$route HTTP $status"
+  test "$status" = 200
+done
+test "$(cat "$next/standalone/.next/BUILD_ID")" = "$expected"
+test "$(realpath "$next/standalone/public/uploads/portfolio")" = "$portfolio"
+echo "PASS - GitHub #$number live: $expected"
+'@
+$remote="active='$root'; slot='$slot'; number='$number'; digest='$digest'`n"+$remoteScript
+$remote | ssh -p $sshPort $sshTarget "LC_ALL=C sed '1s/^\xEF\xBB\xBF//' | tr -d '\015' | bash -n"
+if($LASTEXITCODE -ne 0){throw "Remote script syntax failed"}
+& ssh -p $sshPort $sshTarget "cd '$root' && test -f .next/standalone/.next/BUILD_ID && mkdir -m 700 '$slot'"
+if($LASTEXITCODE -ne 0){throw "Cannot create isolated release directory"}
+& scp -P $sshPort $tar "${sshTarget}:$root/$slot/release.tar.gz"
+if($LASTEXITCODE -ne 0){
+ & ssh -p $sshPort $sshTarget "cd '$root' && test ! -L '$slot' && rm -f -- '$slot/release.tar.gz' && rmdir -- '$slot'"
+ throw "Upload failed; live runtime unchanged. Check $root/$slot if cleanup failed."
+}
+$remote | ssh -p $sshPort $sshTarget "LC_ALL=C sed '1s/^\xEF\xBB\xBF//' | tr -d '\015' | bash -se"
+if($LASTEXITCODE -ne 0){throw "Release failed; check output and live health. Temporary path: $root/$slot"}
+Write-Host "PASS - live checks and temporary release cleanup completed."

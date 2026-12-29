@@ -1,3 +1,5 @@
+import { invoiceFigures } from "@/lib/invoice-figures";
+import { PublicationEditor } from "@/app/admin/clients/[id]/PublicationEditor";
 import { notFound } from "next/navigation";
 import { InvoicePaymentManager } from "@/app/admin/clients/[id]/InvoicePaymentManager";
 import { PortalInvoicePanel } from "@/app/portal/[slug]/PortalInvoicePanel";
@@ -8,6 +10,7 @@ export const dynamic = "force-dynamic";
 const clientId = "33333333-3333-4333-8333-333333333333";
 
 const summary: InvoicePaymentSummary = {
+  figures: invoiceFigures(1300,{vat_rate:24,deposit_amount:400},{net:241.94,gross:300},350),
   invoiceDocumentId: "11111111-1111-4111-8111-111111111111",
   baseCollectionTotal: 1300,
   extrasNet: 241.94,
@@ -88,6 +91,9 @@ export default function InvoicePaymentVerificationPage() {
             summary={summary}
           />
         </div>
+        <PublicationEditor clientId="" kind="portal" fields={{welcome:"Hello"}} />
+        <PublicationEditor clientId="" kind="contract" fields={{contractText:"Terms"}} />
+        <PublicationEditor clientId="" kind="invoice" fields={{collectionName:"Collection",total:"1600",vatRate:"24",depositPercentage:"25"}} />
       </section>
     </main>
   );

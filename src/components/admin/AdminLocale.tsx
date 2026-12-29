@@ -33,6 +33,36 @@ Object.assign(el,guideAutomationEl);
 Object.assign(el,journeyEl);
 Object.assign(el,{"Pages":"Σελίδες","Homepage":"Αρχική","About":"Σχετικά","Services":"Υπηρεσίες","Contact":"Επικοινωνία","Back to Pages":"Επιστροφή στις σελίδες","Edit page":"Επεξεργασία σελίδας","Save page content":"Αποθήκευση περιεχομένου","View public page":"Προβολή δημόσιας σελίδας","Edit questionnaire answers":"Επεξεργασία απαντήσεων ερωτηματολογίου","Save questionnaire answers":"Αποθήκευση απαντήσεων","Administrator":"Διαχειριστής","Client":"Πελάτης","Author not recorded":"Δεν έχει καταγραφεί συντάκτης","Page content saved and public page refreshed.":"Το περιεχόμενο αποθηκεύτηκε και η δημόσια σελίδα ενημερώθηκε.","Questionnaire answers saved. No email was sent and booking status is unchanged.":"Οι απαντήσεις αποθηκεύτηκαν. Δεν στάλθηκε email και η κατάσταση κράτησης δεν άλλαξε."});
 const originals=new WeakMap<Node,string>();
+Object.assign(el,{
+  "Client portal":"ΠΥΛΗ ΠΕΛΑΤΗ","Portal welcome message":"ΜΗΝΥΜΑ ΥΠΟΔΟΧΗΣ","Edit portal":"ΕΠΕΞΕΡΓΑΣΙΑ ΠΥΛΗΣ",
+  "Edit agreement":"ΕΠΕΞΕΡΓΑΣΙΑ ΣΥΜΦΩΝΗΤΙΚΟΥ","Edit invoice terms":"ΕΠΕΞΕΡΓΑΣΙΑ ΟΙΚΟΝΟΜΙΚΩΝ ΟΡΩΝ",
+  "Save private draft":"ΑΠΟΘΗΚΕΥΣΗ ΙΔΙΩΤΙΚΟΥ ΠΡΟΣΧΕΔΙΟΥ","Preview changes":"ΠΡΟΕΠΙΣΚΟΠΗΣΗ ΑΛΛΑΓΩΝ",
+  "Collection including VAT, excluding extras (€)":"ΣΥΛΛΟΓΗ ΜΕ ΦΠΑ, ΧΩΡΙΣ ΠΡΟΣΘΕΤΕΣ ΥΠΗΡΕΣΙΕΣ (€)",
+  "Net including extras":"ΚΑΘΑΡΗ ΑΞΙΑ ΜΕ ΠΡΟΣΘΕΤΕΣ ΥΠΗΡΕΣΙΕΣ",
+  "Total VAT":"ΣΥΝΟΛΟ ΦΠΑ","Deposit target":"ΠΡΟΚΑΤΑΒΟΛΗ",
+  "Deposit outstanding":"ΥΠΟΛΟΙΠΟ ΠΡΟΚΑΤΑΒΟΛΗΣ","Use remaining deposit":"ΧΡΗΣΗ ΥΠΟΛΟΙΠΟΥ ΠΡΟΚΑΤΑΒΟΛΗΣ",
+  "Publish these changes":"ΔΗΜΟΣΙΕΥΣΗ ΑΛΛΑΓΩΝ","View published":"ΠΡΟΒΟΛΗ ΔΗΜΟΣΙΕΥΜΕΝΟΥ",
+  "Private draft saved":"Αποθηκεύτηκε ιδιωτικό προσχέδιο","Published without sending email":"Δημοσιεύτηκε χωρίς αποστολή email",
+  "How do I record a deposit?":"Πώς καταχωρώ προκαταβολή;",
+  "Enter the collection including VAT without extras. Agreed extras are added once. A 25% deposit on €1,600 is €400 including VAT. After €350 is recorded the shortcut suggests €50. Record only money received. Review published documents after changes.":"Συμπλήρωσε την αξία της συλλογής με ΦΠΑ χωρίς πρόσθετες υπηρεσίες. Οι συμφωνημένες υπηρεσίες προστίθενται μία φορά. Για συλλογή 1.600 € η προκαταβολή 25% είναι 400 € με ΦΠΑ. Μετά την καταχώρηση 350 € η συντόμευση προτείνει 50 €. Καταχώρισε μόνο όσα εισέπραξες. Έλεγξε τα δημοσιευμένα έγγραφα μετά από αλλαγές.",
+  "How do I publish changes?":"Πώς δημοσιεύω αλλαγές;",
+  "Open the client and choose Contract, Client portal or Invoice. Save a private draft, preview the changes and publish only that section. Publishing does not send an email. Record payments separately.":"Στην καρτέλα πελάτη επιλέξτε συμφωνητικό, πύλη ή τιμολόγιο. Αποθηκεύστε ιδιωτικό προσχέδιο, ελέγξτε την προεπισκόπηση και δημοσιεύστε μόνο αυτή την ενότητα. Δεν αποστέλλεται email. Καταχωρίστε τις πληρωμές χωριστά."
+});
+Object.assign(el,{
+  "Work center":"ΚΕΝΤΡΟ ΕΡΓΑΣΙΑΣ","Pending tasks":"ΕΚΚΡΕΜΟΤΗΤΕΣ","Clients & sales":"ΠΕΛΑΤΕΣ & ΠΩΛΗΣΕΙΣ",
+  "Event planning":"ΟΡΓΑΝΩΣΗ ΕΚΔΗΛΩΣΕΩΝ","Communication & templates":"ΕΠΙΚΟΙΝΩΝΙΑ & ΠΡΟΤΥΠΑ",
+  "Website & Portfolio":"ΙΣΤΟΣΕΛΙΔΑ & PORTFOLIO","Help":"ΒΟΗΘΕΙΑ","Compact menu":"ΣΥΜΠΤΥΞΗ ΜΕΝΟΥ",
+  "Calendar":"ΗΜΕΡΟΛΟΓΙΟ","Collaborators":"ΣΥΝΕΡΓΑΤΕΣ","Document Templates":"ΠΡΟΤΥΠΑ ΕΓΓΡΑΦΩΝ",
+  "Pages":"ΣΕΛΙΔΕΣ","Website":"ΙΣΤΟΣΕΛΙΔΑ","Journey Dashboard":"ΠΟΡΕΙΑ ΠΕΛΑΤΩΝ",
+  "Finding your way":"ΠΛΟΗΓΗΣΗ ΣΤΟ ΜΕΝΟΥ",
+  "Open a group to see its tools. Create Offer stays above the groups.":"Ανοίξτε μια ενότητα για να δείτε τα εργαλεία της. Η δημιουργία προσφοράς βρίσκεται πάνω από τις ενότητες.",
+  "Where do I start?":"Από πού ξεκινάω;",
+  "Work center shows daily tasks and journeys. Clients & sales has leads, offers, clients and onboarding. Event planning has calendars, timelines and collaborators.":"Στο Κέντρο εργασίας θα βρείτε τις εκκρεμότητες και την πορεία πελατών. Στους Πελάτες & πωλήσεις θα βρείτε ενδιαφερόμενους, προσφορές, πελάτες και οργάνωση πελάτη. Στην Οργάνωση εκδηλώσεων θα βρείτε ημερολόγιο, χρονοδιαγράμματα και συνεργάτες.",
+  "Where are the other tools?":"Πού είναι τα υπόλοιπα εργαλεία;",
+  "Communication & templates contains templates and automations. Website & Portfolio contains content and SEO. Help contains the Guide and health checks.":"Στην Επικοινωνία & πρότυπα θα βρείτε πρότυπα και αυτοματισμούς. Στην Ιστοσελίδα & Portfolio θα βρείτε περιεχόμενο και SEO. Στη Βοήθεια θα βρείτε τον οδηγό και τους ελέγχους συστήματος.",
+  "Will closing the menu discard my edits?":"Θα χαθούν οι αλλαγές μου αν κλείσω το μενού;",
+  "Opening or closing a group keeps the editor on screen. Save your draft before following a link or reloading. On mobile only one group opens at a time.":"Το άνοιγμα ή το κλείσιμο μιας ενότητας διατηρεί τη φόρμα. Αποθηκεύστε πριν αλλάξετε σελίδα ή κάνετε ανανέωση. Στο κινητό ανοίγει μία ενότητα κάθε φορά."
+});
 const removeGreekTonos=(value:string)=>value.normalize("NFD").replace(/[\u0301\u0342]/g,"").normalize("NFC");
 function dynamicGreek(value:string){
   const scheduled=value.match(/^Nothing to do\. It will send on (.+)\.$/);

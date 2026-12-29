@@ -12,6 +12,11 @@ export const documentPresets={questionnaire:[{key:"wedding-planning",label:"Wedd
 export async function listNativeLeadDocuments(){const[rows]=await getDatabase().query<Row[]>("SELECT d.*,(SELECT o.language FROM offers o WHERE o.lead_id=d.lead_id ORDER BY o.accepted_at DESC,o.created_at DESC LIMIT 1) offer_language FROM lead_document_records d ORDER BY d.updated_at DESC");return rows.map(row=>{const data=typeof row.document_data==="string"?JSON.parse(row.document_data):row.document_data;if(row.document_type==="contract"&&!data.contract_text)data.contract_text=weddingContractForLanguage(row.offer_language??"gr");return{id:row.id,leadId:row.lead_id,documentType:row.document_type,templateKey:row.template_key,status:row.status,data,updatedAt:new Date(row.updated_at).toISOString()}})}
 export async function saveNativeLeadDocument(input:{leadId:string;documentType:NativeDocumentType;templateKey:string;status:string;data:Record<string,string>}){
   const db=getDatabase();
+  if(input.documentType!=="questionnaire"){
+    const [linked]=await db.query<RowDataPacket[]>("SELECT id FROM clients WHERE lead_id=? LIMIT 1",[input.leadId]);
+    if(linked.length)throw Error("Open the client workspace to edit this agreement or invoice.");
+    if(["paid","part-paid","signed","approved"].includes(input.status))throw Error("Use the client workspace for confirmed payments or signatures.");
+  }
   const[templateRows]=await db.query<(RowDataPacket&{template_key:string})[]>("SELECT t.template_key FROM leads l JOIN document_templates t ON t.event_type=l.event_type AND t.locale=l.workflow_locale AND t.document_type=? AND t.template_key=? AND t.is_active=1 WHERE l.id=? LIMIT 1",[input.documentType,input.templateKey,input.leadId]);
   if(!templateRows[0])throw new Error("Select an active document template from this lead workflow profile.");
   const[beforeRows]=await db.query<(RowDataPacket&{status:string})[]>("SELECT status FROM lead_document_records WHERE lead_id=? AND document_type=? LIMIT 1",[input.leadId,input.documentType]);

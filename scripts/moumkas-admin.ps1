@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet("Sprint01Verify", "Sprint02Verify", "Sprint03BrowserPrepare", "Sprint03Verify", "Sprint04Verify", "Sprint05BrowserPrepare", "Sprint05AVerify", "Sprint05BVerify", "Sprint05CVerify", "Sprint05DVerify", "Sprint06Verify", "Sprint07Verify", "Sprint08Verify", "Sprint09Verify", "Sprint10Verify", "Sprint11Verify", "Sprint12Verify", "Sprint13Verify", "Sprint14Verify", "Sprint15Verify", "Sprint16Verify", "Sprint17Verify", "Sprint18Verify", "Sprint19Verify", "Sprint20Verify", "Sprint21Verify", "Sprint22Verify", "Sprint23Verify", "Sprint24Verify", "Sprint25Verify", "Sprint26Verify", "Sprint27Verify", "Sprint28Verify", "Sprint29Verify", "Sprint30Verify", "Sprint31Verify", "Sprint32Verify", "Sprint33Verify", "Sprint34Verify", "Sprint35Verify", "Sprint36Verify", "Sprint37Verify", "Sprint38Verify", "Sprint39Verify", "Sprint40Verify", "Sprint41Verify", "Sprint42Verify", "Sprint43Verify", "Sprint44Verify", "Sprint45Verify", "SeedInvoiceDemo", "RemoveInvoiceDemo", "SeedCalendarDemo", "RemoveCalendarDemo")]
+    [ValidateSet("Pilot01Verify", "Pilot02Verify", "Pilot03Verify", "Sprint01Verify", "Sprint02Verify", "Sprint03BrowserPrepare", "Sprint03Verify", "Sprint04Verify", "Sprint05BrowserPrepare", "Sprint05AVerify", "Sprint05BVerify", "Sprint05CVerify", "Sprint05DVerify", "Sprint06Verify", "Sprint07Verify", "Sprint08Verify", "Sprint09Verify", "Sprint10Verify", "Sprint11Verify", "Sprint12Verify", "Sprint13Verify", "Sprint14Verify", "Sprint15Verify", "Sprint16Verify", "Sprint17Verify", "Sprint18Verify", "Sprint19Verify", "Sprint20Verify", "Sprint21Verify", "Sprint22Verify", "Sprint23Verify", "Sprint24Verify", "Sprint25Verify", "Sprint26Verify", "Sprint27Verify", "Sprint28Verify", "Sprint29Verify", "Sprint30Verify", "Sprint31Verify", "Sprint32Verify", "Sprint33Verify", "Sprint34Verify", "Sprint35Verify", "Sprint36Verify", "Sprint37Verify", "Sprint38Verify", "Sprint39Verify", "Sprint40Verify", "Sprint41Verify", "Sprint42Verify", "Sprint43Verify", "Sprint44Verify", "Sprint45Verify", "SeedInvoiceDemo", "RemoveInvoiceDemo", "SeedCalendarDemo", "RemoveCalendarDemo")]
     [string]$Action = "Sprint01Verify"
 )
 
@@ -1160,6 +1160,47 @@ function Invoke-Sprint45Verification {
     } catch { Write-RunnerLine ""; Write-RunnerLine "FAIL - Review the Sprint 45 result file."; Write-RunnerLine "Finished: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss K')"; throw } finally { $script:ActiveLogFile=$null; Write-Host "Verification output saved to: $Sprint45ResultFile" -ForegroundColor Yellow }
 }
 
+if ($Action -eq "Pilot03Verify") {
+    if ($env:PLAYWRIGHT_BASE_URL) { throw "Unset PLAYWRIGHT_BASE_URL for local verification." }
+    New-Item -ItemType Directory -Force -Path $ArtifactDirectory | Out-Null
+    $script:ActiveLogFile = Join-Path $ArtifactDirectory "pilot-03-results.txt"
+    [System.IO.File]::WriteAllText($script:ActiveLogFile, "Pilot 03 $(Get-Date -Format o)`n", $Utf8NoBom)
+    try {
+        Invoke-Step "Finance lint" { & npx eslint src/lib/invoice-figures.ts src/lib/extra-financials.ts src/lib/invoice-payments.ts src/lib/client-document-overrides.ts src/lib/client-email-financials.ts "src/app/admin/clients/[id]/email/actions.ts" "src/app/admin/clients/[id]/email/page.tsx" "src/app/admin/clients/[id]/PublicationEditor.tsx" "src/app/admin/clients/[id]/InvoicePaymentManager.tsx" "src/app/admin/clients/[id]/page.tsx" "src/app/portal/[slug]/PortalInvoicePanel.tsx" src/app/admin/verification-invoice-payments/page.tsx src/components/admin/AdminLocale.tsx src/app/admin/guide/page.tsx e2e/invoice-payments.spec.ts }
+        Invoke-Step "TypeScript" { & npx tsc --noEmit }
+        Invoke-Step "Isolated local finance and publication checks" { & node scripts/pilot-02-persistence.cjs }
+        Invoke-Step "Local finance and pilot browser checks" { & node --env-file=.env.development.local node_modules/@playwright/test/cli.js test e2e/invoice-payments.spec.ts --grep "pilot |invoice ledger controls" --project=mobile-320 --project=mobile-390 --project=pilot-tablet --project=desktop --project=iphone-webkit }
+        Write-RunnerLine "PASS - Pilot 03 local finance verification only"
+    } finally { Write-Host $script:ActiveLogFile }
+}
+if ($Action -eq "Pilot02Verify") {
+    if ($env:PLAYWRIGHT_BASE_URL) { throw "Unset PLAYWRIGHT_BASE_URL for local verification." }
+    New-Item -ItemType Directory -Force -Path $ArtifactDirectory | Out-Null
+    $script:ActiveLogFile = Join-Path $ArtifactDirectory "pilot-02-results.txt"
+    [System.IO.File]::WriteAllText($script:ActiveLogFile, "Pilot 02 $(Get-Date -Format o)`n", $Utf8NoBom)
+    try {
+        $parseErrors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "pilot-release.ps1"), [ref]$null, [ref]$parseErrors)
+        if ($parseErrors) { throw ($parseErrors | Out-String) }
+        Write-RunnerLine "Release script syntax OK (not executed)"
+        Invoke-Step "Publication lint" { & npx eslint src/lib/client-publications.ts src/lib/client-document-overrides.ts src/lib/lead-native-documents.ts "src/app/admin/clients/[id]/PublicationEditor.tsx" "src/app/admin/clients/[id]/actions.ts" "src/app/admin/clients/[id]/page.tsx" "src/app/portal/[slug]/page.tsx" src/app/admin/leads/NativeDocumentManager.tsx src/app/admin/verification-invoice-payments/page.tsx src/components/admin/AdminLocale.tsx src/app/admin/guide/page.tsx e2e/invoice-payments.spec.ts }
+        Invoke-Step "TypeScript" { & npx tsc --noEmit }
+        Invoke-Step "Local previews and navigation" { & node --env-file=.env.development.local node_modules/@playwright/test/cli.js test e2e/invoice-payments.spec.ts --grep "pilot " --project=mobile-320 --project=mobile-390 --project=pilot-tablet --project=desktop --project=iphone-webkit }
+        Write-RunnerLine "PASS - Pilot 02 preview verification; database and deployment not exercised"
+    } finally { Write-Host $script:ActiveLogFile }
+}
+if ($Action -eq "Pilot01Verify") {
+    if ($env:PLAYWRIGHT_BASE_URL) { throw "Unset PLAYWRIGHT_BASE_URL to use the isolated local server." }
+    New-Item -ItemType Directory -Force -Path $ArtifactDirectory | Out-Null
+    $script:ActiveLogFile = Join-Path $ArtifactDirectory "pilot-01-results.txt"
+    [System.IO.File]::WriteAllText($script:ActiveLogFile, "Pilot 01 $(Get-Date -Format o)`n", $Utf8NoBom)
+    try {
+        Invoke-Step "Navigation lint" { & npx eslint src/app/admin/AdminChrome.tsx src/components/admin/AdminLocale.tsx src/app/admin/guide/page.tsx e2e/invoice-payments.spec.ts playwright.config.ts }
+        Invoke-Step "TypeScript" { & npx tsc --noEmit }
+        Invoke-Step "Navigation and draft checks" { & node --env-file=.env.development.local node_modules/@playwright/test/cli.js test e2e/invoice-payments.spec.ts --grep "pilot navigation" --project=mobile-320 --project=mobile-390 --project=pilot-tablet --project=desktop --project=iphone-webkit }
+        Write-RunnerLine "PASS - Pilot 01 local verification"
+    } finally { Write-Host $script:ActiveLogFile }
+}
 if ($Action -eq "Sprint01Verify") { Invoke-Sprint01Verification }
 if ($Action -eq "Sprint02Verify") { Invoke-Sprint02Verification }
 if ($Action -eq "Sprint03BrowserPrepare") { Invoke-Sprint03BrowserPreparation }
