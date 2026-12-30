@@ -1,4 +1,5 @@
 import { invoiceFigures } from "@/lib/invoice-figures";
+import {clientEmailFinancialValues} from "@/lib/client-email-financials";
 import { PublicationEditor } from "@/app/admin/clients/[id]/PublicationEditor";
 import { notFound } from "next/navigation";
 import { InvoicePaymentManager } from "@/app/admin/clients/[id]/InvoicePaymentManager";
@@ -60,8 +61,12 @@ const invoiceDocument = {
   },
 };
 
-export default function InvoicePaymentVerificationPage() {
+export default async function InvoicePaymentVerificationPage({searchParams}:{searchParams:Promise<{basis?:string}>}) {
   if (process.env.NODE_ENV === "production") notFound();
+  const net=(await searchParams).basis==="net";
+  const figures=invoiceFigures(1600,{pricing_basis:"net",vat_rate:24,deposit_percentage:25},{net:0,gross:0},350);
+  const activeSummary:InvoicePaymentSummary=net?{...summary,figures,baseCollectionTotal:1600,extrasNet:0,extrasVat:0,extrasTotal:0,invoiceTotal:figures.gross,requiredDeposit:figures.deposit,balanceDue:figures.balance,documentUpdateRequired:false}:summary;
+  const email=clientEmailFinancialValues(activeSummary.figures);
 
   return (
     <main className="min-h-screen bg-[#f1ede3] p-4 sm:p-8">
@@ -76,7 +81,7 @@ export default function InvoicePaymentVerificationPage() {
         >
           <InvoicePaymentManager
             clientId={clientId}
-            summary={summary}
+            summary={activeSummary}
             contractReady
           />
         </div>
@@ -86,11 +91,15 @@ export default function InvoicePaymentVerificationPage() {
           data-portal-invoice
         >
           <PortalInvoicePanel
-            portal={portal}
-            document={invoiceDocument}
-            summary={summary}
+            portal={net?{...portal,extras:[]}:portal}
+            document={net?{...invoiceDocument,data:{...invoiceDocument.data,total:"1984",pricing_basis:"net"}}:invoiceDocument}
+            summary={activeSummary}
           />
         </div>
+        {net&&<div data-email-finance className="mt-4 border p-4 text-sm">
+          Email financial variables (unsent): {email.deposit_net_amount} + {email.deposit_vat_amount} = {email.deposit_total_amount}.
+          Remaining net: {email.remaining_net_amount}.
+        </div>}
         <PublicationEditor clientId="" kind="portal" fields={{welcome:"Hello"}} />
         <PublicationEditor clientId="" kind="contract" fields={{contractText:"Terms"}} />
         <PublicationEditor clientId="" kind="invoice" fields={{collectionName:"Collection",total:"1600",vatRate:"24",depositPercentage:"25"}} />

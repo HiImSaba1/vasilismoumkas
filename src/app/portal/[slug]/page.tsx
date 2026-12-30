@@ -1,3 +1,4 @@
+import {contractSettlementLine} from "@/lib/contract-settlement";
 import {portalWelcome} from "@/lib/client-publications";
 import {getClientProduction} from "@/lib/client-production";
 import Link from "next/link";
@@ -91,6 +92,11 @@ function DocumentPdfActions({slug,type,language}:{slug:string;type:DocumentType;
 }
 
 function DocumentData({data,language}:{data:Record<string,string>;language:PortalLanguage}){
-  const entries=Object.entries(data).filter(([key])=>!key.startsWith("signed_")&&key!=="custom_questions");
+  const contract=Boolean(data.contract_text);
+  const hidden=new Set(["custom_questions","pricing_basis","financial_version","agreed_settlement_amount","agreed_settlement_confirmed"]);
+  if(contract)for(const key of ["remaining_net","balance_due","prepaid_amount","subtotal","total","manual_total"])hidden.add(key);
+  const entries=Object.entries(data).filter(([key])=>!key.startsWith("signed_")&&!hidden.has(key));
+  const settlement=contractSettlementLine(data,language==="gr");
+  if(contract&&settlement)entries.push(["Agreed final payable / ΣΥΜΦΩΝΗΜΕΝΟ ΠΛΗΡΩΤΕΟ",settlement]);
   return entries.length?<dl className="mt-6 grid gap-4">{entries.map(([key,value])=><div key={key} className="border-t border-ink-black/10 pt-3"><dt className="text-xs uppercase text-ink-black/45">{key==="contract_text"?(language==="gr"?"Οροι συμφωνητικου":"Agreement terms"):key.replaceAll("_"," ")}</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{value||"—"}</dd></div>)}</dl>:<p className="mt-5 text-sm text-ink-black/50">{language==="gr"?"Το studio προετοιμαζει αυτο το εγγραφο.":"The studio is preparing this document."}</p>;
 }

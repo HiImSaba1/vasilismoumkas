@@ -96,7 +96,7 @@ async function main() {
       const doc = async kind => JSON.parse((await one("SELECT CAST(document_data AS CHAR) AS body FROM lead_document_records WHERE lead_id=? AND document_type=?",[lead,kind])).body);
       const portal = {welcome:"Καλώς ήρθατε · "+event};
       const contract = {contractText:"QA agreement for the local publication verification only: "+event};
-      const invoice = {collectionName:"QA "+event,total:"1600",vatRate:"24",depositPercentage:"25"};
+      const invoice = {collectionName:"QA "+event,total:"1600",vatRate:"24",depositPercentage:"25",pricingBasis:"legacy-inclusive",confirmBasisChange:"no"};
       const drafts = {portal,contract,invoice};
       for (const [kind,values] of Object.entries(drafts)) await save(kind,"draft",0,values);
       const loaded = await api.publications(clientId);
@@ -110,7 +110,10 @@ async function main() {
       await assert.rejects(save("portal","published",1,{welcome:"Stale"}),/Stale revision/);
       await save("portal","draft",2,{welcome:"Not public"});
       assert.equal(await api.portalWelcome(clientId),portal.welcome);
-      await save("contract","published",1,contract);
+      await assert.rejects(save("contract","published",1,{...contract,settlementAmount:"2400",confirmSettlement:"no"}),/Confirm the agreed/);
+      await save("contract","published",1,{...contract,settlementAmount:"2400",confirmSettlement:"yes"});
+      assert.equal((await doc("contract")).agreed_settlement_amount,"2400");
+      assert.deepEqual(await doc("invoice"),{original:event});
       assert.equal((await doc("contract")).contract_text,contract.contractText);
       assert.deepEqual(await doc("invoice"),{original:event});
       await save("invoice","published",1,invoice);
@@ -136,13 +139,25 @@ async function main() {
       assert.equal(Number(revised.vat_amount),322.68);
       assert.equal((await one("SELECT booking_status FROM onboarding WHERE client_id=?",[clientId])).booking_status,"pending");
       console.log("PASS",event,"custom deposit, agreed extras only, mixed rates and booking threshold");
+      await assert.rejects(save("invoice","published",3,{...invoice,pricingBasis:"net"}),/Confirm the pricing basis/);
+      assert.deepEqual(await doc("invoice"),revised);
+      await save("invoice","published",3,{...invoice,pricingBasis:"net",confirmBasisChange:"yes"});
+      const netRevision=await doc("invoice");
+      assert.equal(Number(netRevision.total),2097);
+      assert.equal(Number(netRevision.deposit_total),496);
+      assert.equal(Number(netRevision.balance_due),1747);
+      assert.equal(Number(netRevision.prepaid_amount),350);
+      assert.equal(netRevision.pricing_basis,"net");
+      const previous=await one("SELECT CAST(previous_record AS CHAR) AS body FROM client_publications WHERE client_id=? AND kind='invoice' AND revision=4",[clientId]);
+      assert.equal(JSON.parse(previous.body).status,"part-paid");
+      console.log("PASS",event,"explicit NET revision, legacy snapshot and payments preserved");
       await db.execute("UPDATE lead_document_records SET status=IF(document_type='contract','signed','paid') WHERE lead_id=?",[lead]);
       for (const kind of ["contract","invoice"]) {
-        const revision=kind==="invoice"?3:2;
+        const revision=kind==="invoice"?4:2;
         await assert.rejects(save(kind,"published",revision,drafts[kind]),/Protected document/);
         assert.equal((await api.publications(clientId))[kind].revision,revision);
       }
-      assert.deepEqual(await doc("invoice"),revised);
+      assert.deepEqual(await doc("invoice"),netRevision);
       assert.equal(Number((await one("SELECT SUM(amount) AS paid FROM invoice_payments WHERE client_id=?",[clientId])).paid),350);
       console.log("PASS",event,"payment floor, protected records and unchanged payments");
     }

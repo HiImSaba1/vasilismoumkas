@@ -1,4 +1,5 @@
 import "server-only";
+import {validateOfferPricing} from "./offer-pricing";
 
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -54,19 +55,27 @@ export async function getOffer(slug: string, trackView = false) {
 }
 
 export async function saveOffer(slug: string, payload: CrmPayload) {
+  validateOfferPricing(payload);
   if (!isDatabaseConfigured()) return writeLegacy("offers", slug, payload);
   const eventType = payload.type === "baptism" ? "baptism" : "wedding";
   const language = payload.lang === "gr" ? "gr" : "en";
   const clientName = typeof payload.n === "string" ? payload.n : null;
   const clientEmail = typeof payload.clientEmail === "string" ? payload.clientEmail : null;
   const leadId = typeof payload.leadId === "string" ? payload.leadId : null;
-  await getDatabase().execute(
+  const connection=await getDatabase().getConnection();
+  try{
+  await connection.beginTransaction();
+  const [existing]=await connection.query<RowDataPacket[]>("SELECT status FROM offers WHERE slug=? FOR UPDATE",[slug]);
+  if(existing[0]&&!["draft","revoked"].includes(existing[0].status))throw Error("Sent and accepted offers are immutable. Create a revised private link.");
+  await connection.execute(
     `INSERT INTO offers (slug,lead_id,event_type,language,client_name,client_email,status,payload)
      VALUES (?,?,?,?,?,?, 'draft', ?)
      ON DUPLICATE KEY UPDATE lead_id=VALUES(lead_id),event_type=VALUES(event_type),language=VALUES(language),client_name=VALUES(client_name),client_email=VALUES(client_email),payload=VALUES(payload),updated_at=CURRENT_TIMESTAMP`,
     [slug, leadId, eventType, language, clientName, clientEmail, JSON.stringify(payload)],
   );
-  if (leadId) await getDatabase().execute("UPDATE leads SET status='offer-draft' WHERE id=? AND status IN ('new','awaiting-information','qualified')",[leadId]);
+  if (leadId) await connection.execute("UPDATE leads SET status='offer-draft' WHERE id=? AND status IN ('new','awaiting-information','qualified')",[leadId]);
+  await connection.commit();
+  }catch(error){await connection.rollback();throw error}finally{connection.release()}
 }
 
 export async function getTimeline(slug: string) {

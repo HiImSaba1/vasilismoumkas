@@ -136,6 +136,7 @@ export default function OfferLayout({ initialData, imageSeed = 0,content }: Offe
         content={content}
       />
       <OfferChess
+        pricingBasis={initialData.pricing_basis==="net"?"net":"legacy-inclusive"}
         lang={lang}
         eventType={eventType}
         collection1={c1}

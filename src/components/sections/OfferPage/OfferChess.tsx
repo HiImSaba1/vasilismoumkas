@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import {offerPricing} from "@/lib/offer-pricing";
 import React, { useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -20,6 +21,7 @@ if (typeof window !== "undefined") {
 }
 
 interface ChessRowProps {
+  pricingBasis:"net"|"legacy-inclusive";
   item: any;
   idx: number;
   total: number;
@@ -28,7 +30,7 @@ interface ChessRowProps {
   images:ProposalImage[];
 }
 
-const ChessRow = ({ item, idx, total, lang, eventType,images }: ChessRowProps) => {
+const ChessRow = ({ item, idx, total, lang, eventType,images,pricingBasis }: ChessRowProps) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLSpanElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -251,6 +253,7 @@ const ChessRow = ({ item, idx, total, lang, eventType,images }: ChessRowProps) =
               {/* AFTER */}
               <span className="price-text text-ink-black text-2xl leading-normal uppercase tracking-tighter block">
                 €{item.p}
+                {pricingBasis==="net"&&<span className="mt-2 block text-sm normal-case">{(()=>{try{const f=offerPricing({pricing_basis:"net"},item.p);return lang==="gr"?`ΚΑΘΑΡΗ ΑΞΙΑ + ΦΠΑ €${f.vat.toFixed(2)} · ΣΥΝΟΛΟ €${f.gross.toFixed(2)}`:`NET + VAT €${f.vat.toFixed(2)} · Total €${f.gross.toFixed(2)}`}catch{return lang==="gr"?"ΕΚΚΡΕΜΕΙ ΤΙΜΗ":"Price pending"}})()}</span>}
               </span>
             </div>
 
@@ -283,6 +286,7 @@ interface OfferChessProps {
   eventType?: "wedding" | "baptism";
   imageOffset?: number;
   images?:ProposalImage[];
+  pricingBasis?:"net"|"legacy-inclusive";
 }
 
 export default function OfferChess({
@@ -292,6 +296,7 @@ export default function OfferChess({
   lang = "en",
   eventType = "wedding",
   images=[],
+  pricingBasis="legacy-inclusive",
 }: OfferChessProps) {
   const collections = [collection1, collection2, collection3].filter(
     (item) => item && (item.ph || item.p),
@@ -314,6 +319,7 @@ export default function OfferChess({
         collections.map((item, idx) => (
           <ChessRow
             key={idx}
+            pricingBasis={pricingBasis}
             item={item}
             idx={idx}
             total={collections.length}

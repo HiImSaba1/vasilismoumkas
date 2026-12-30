@@ -31,19 +31,24 @@ export async function updateClientTextDocument(input:{clientId:string;type:Edita
   }catch(error){await connection.rollback();throw error}finally{connection.release()}
 }
 
-export async function publishInvoiceTerms(connection:PoolConnection,input:{clientId:string;collectionName:string;total:number;vatRate:number;depositPercentage:number}){
+export async function publishInvoiceTerms(connection:PoolConnection,input:{clientId:string;collectionName:string;total:number;vatRate:number;depositPercentage:number;pricingBasis?:"net"|"legacy-inclusive";confirmBasisChange?:boolean}){
     const document=await existingDocument(connection,input.clientId,"invoice");
+    if(document.status==="paid")throw Error("A paid invoice cannot be edited.");
+    const oldData=parse(document.document_data);
+    const oldBasis=oldData.pricing_basis==="net"?"net":"legacy-inclusive";
+    const pricingBasis=input.pricingBasis??oldBasis;
+    if(pricingBasis!==oldBasis&&!input.confirmBasisChange)throw Error("Confirm the pricing basis revision first.");
     const[payments]=await connection.query<(RowDataPacket&{paid:string|number})[]>("SELECT COALESCE(SUM(amount),0) paid FROM invoice_payments WHERE client_id=? AND voided_at IS NULL",[input.clientId]);
     const totalPaid=money(Number(payments[0]?.paid??0));
     const total=money(input.total);
     if(total<=0)throw new Error("Invoice total must be greater than zero.");
     const [lines]=await connection.query<RowDataPacket[]>("SELECT quantity,unit_price,vat_rate,price_includes_vat FROM client_extra_services WHERE client_id=? AND status='agreed' FOR UPDATE",[input.clientId]);
     const extras=calculateExtraFinancials(lines.map(row=>({status:"agreed",quantity:Number(row.quantity),unitPrice:Number(row.unit_price),vatRate:Number(row.vat_rate),priceIncludesVat:Boolean(row.price_includes_vat)})));
-    const figures=invoiceFigures(total,{vat_rate:input.vatRate,deposit_percentage:input.depositPercentage},extras,totalPaid);
+    const figures=invoiceFigures(total,{pricing_basis:pricingBasis,vat_rate:input.vatRate,deposit_percentage:input.depositPercentage},extras,totalPaid);
     if(figures.gross<totalPaid)throw new Error(`Invoice total cannot be lower than the recorded payments (€${totalPaid.toFixed(2)}).`);
     const vatRate=money(input.vatRate),depositPercentage=money(input.depositPercentage);
     const {net,vat,deposit:depositTotal,depositNet,depositVat,balance,status}=figures;
-    const data={...parse(document.document_data),collection_name:input.collectionName,manual_total:String(total),total:String(figures.gross),subtotal:String(net),vat_rate:String(vatRate),vat_amount:String(vat),deposit_percentage:String(depositPercentage),deposit_net:String(depositNet),deposit_vat:String(depositVat),deposit_total:String(depositTotal),prepaid_amount:String(totalPaid),balance_due:String(balance)};
+    const data={...oldData,pricing_basis:pricingBasis,financial_version:"2",collection_name:input.collectionName,manual_total:String(total),total:String(figures.gross),subtotal:String(net),vat_rate:String(vatRate),vat_amount:String(vat),deposit_percentage:String(depositPercentage),deposit_net:String(depositNet),deposit_vat:String(depositVat),deposit_total:String(depositTotal),remaining_net:String(figures.remainingNet),prepaid_amount:String(totalPaid),balance_due:String(balance)};
     await connection.execute("UPDATE lead_document_records SET status=?,document_data=? WHERE id=?",[status,JSON.stringify(data),document.id]);
     await connection.execute("UPDATE onboarding SET invoice_status=?,booking_status=IF(agreement_status='approved' AND ?>=CAST(? AS DECIMAL(10,2)),'confirmed',IF(booking_status='confirmed','pending',booking_status)) WHERE client_id=?",[status,totalPaid,depositTotal,input.clientId]);
     await connection.execute("INSERT INTO activity_log (lead_id,client_id,event_type,summary,metadata) VALUES (?,?, 'client-invoice-adjusted','Invoice terms updated for this client only',?)",[document.lead_id,input.clientId,JSON.stringify({total,vatRate,depositPercentage,status})]);

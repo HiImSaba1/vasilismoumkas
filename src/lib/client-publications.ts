@@ -21,6 +21,14 @@ export async function writePublication(form:FormData){
   const {clientId,kind,revision,stage}=z.object({clientId:z.uuid(),kind:z.enum(["portal","invoice","contract"]),revision:z.coerce.number().int().nonnegative(),stage:z.enum(["draft","published"])}).parse(Object.fromEntries(form));
   const keys=kind==="portal"?["welcome"]:kind==="contract"?["contractText"]:["collectionName","total","vatRate","depositPercentage"];
   const content=Object.fromEntries(keys.map(k=>[k,z.string().trim().max(100000).parse(form.get(k))]));
+  if(kind==="contract"&&form.has("settlementAmount")){
+    content.settlementAmount=z.string().trim().max(30).parse(form.get("settlementAmount"));
+    content.confirmSettlement=form.get("confirmSettlement")==="yes"?"yes":"no";
+  }
+  if(kind==="invoice"){
+    content.pricingBasis=z.enum(["net","legacy-inclusive"]).parse(form.get("pricingBasis")??"legacy-inclusive");
+    content.confirmBasisChange=form.get("confirmBasisChange")==="yes"?"yes":"no";
+  }
   const db=await getDatabase().getConnection();
   try{
     await db.beginTransaction();
@@ -41,11 +49,18 @@ export async function writePublication(form:FormData){
         previous=JSON.stringify(doc);
         if(kind==="contract"){
           z.string().min(50).parse(content.contractText);
-          await db.execute("UPDATE lead_document_records SET document_data=JSON_SET(document_data,'$.contract_text',?),status=IF(status='draft','ready',status) WHERE id=?",[content.contractText,doc.id]);
+          const data=typeof doc.document_data==="string"?JSON.parse(doc.document_data):doc.document_data;
+          if(content.settlementAmount!==undefined){
+            if(content.settlementAmount!=="")amount.pipe(z.number().nonnegative().max(99999999.99)).parse(content.settlementAmount);
+            if((content.settlementAmount!==String(data.agreed_settlement_amount??"")||(content.settlementAmount!==""&&data.agreed_settlement_confirmed!=="yes"))&&content.confirmSettlement!=="yes")throw Error("Confirm the agreed settlement change.");
+            data.agreed_settlement_amount=content.settlementAmount;
+            data.agreed_settlement_confirmed=content.settlementAmount!==""?"yes":"no";
+          }
+          await db.execute("UPDATE lead_document_records SET document_data=?,status=IF(status='draft','ready',status) WHERE id=?",[JSON.stringify({...data,contract_text:content.contractText}),doc.id]);
         }else{
           const percent=amount.pipe(z.number().max(100));
           const terms=z.object({collectionName:z.string().min(1).max(255),total:amount.pipe(z.number().positive().max(99999999.99)),vatRate:percent,depositPercentage:percent}).parse(content);
-          await publishInvoiceTerms(db,{clientId,...terms});
+          await publishInvoiceTerms(db,{clientId,...terms,pricingBasis:content.pricingBasis as "net"|"legacy-inclusive",confirmBasisChange:content.confirmBasisChange==="yes"});
         }
       }
     }

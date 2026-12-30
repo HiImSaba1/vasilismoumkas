@@ -1,3 +1,4 @@
+import {offerInvoiceTerms,validateOfferPricing} from "./offer-pricing";
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { RowDataPacket } from "mysql2/promise";
@@ -40,12 +41,19 @@ export async function getAdminOffer(slug:string){
 export async function getLatestOfferForLead(leadId:string){const[rows]=await getDatabase().query<OfferRow[]>("SELECT * FROM offers WHERE lead_id=? ORDER BY created_at DESC LIMIT 1",[leadId]);return rows[0]?map(rows[0]):null}
 export async function connectOfferToLead(slug:string,leadId:string){const connection=await getDatabase().getConnection();try{await connection.beginTransaction();const[offers]=await connection.query<OfferRow[]>("SELECT * FROM offers WHERE slug=? FOR UPDATE",[slug]);const offer=offers[0];if(!offer)throw new Error("Offer not found");if(offer.lead_id&&offer.lead_id!==leadId)throw new Error("This offer is already connected to another lead");const[leads]=await connection.query<(RowDataPacket&{email:string|null;couple_names:string})[]>("SELECT email,couple_names FROM leads WHERE id=? FOR UPDATE",[leadId]);const lead=leads[0];if(!lead)throw new Error("Lead not found");await connection.execute("UPDATE offers SET lead_id=?,client_email=COALESCE(client_email,?),client_name=COALESCE(client_name,?),payload=JSON_SET(payload,'$.leadId',?,'$.clientEmail',COALESCE(?,'')),updated_at=CURRENT_TIMESTAMP WHERE id=?",[leadId,lead.email,lead.couple_names,leadId,lead.email,offer.id]);await connection.execute("UPDATE leads SET status=CASE WHEN ? IN ('sent','viewed') THEN 'offer-sent' ELSE 'offer-draft' END WHERE id=? AND status NOT IN ('converted','accepted')",[offer.status,leadId]);await connection.execute("INSERT INTO activity_log (lead_id,offer_id,event_type,summary) VALUES (?,?,'offer-connected','Existing offer connected to lead')",[leadId,offer.id]);await connection.commit()}catch(error){await connection.rollback();throw error}finally{connection.release()}}
 export async function updateOffer(slug:string,payload:CrmPayload){
-  const offer=await getAdminOffer(slug);if(!offer)throw new Error("Offer not found");
-  if(!(["draft","revoked"] as OfferStatus[]).includes(offer.status))throw new Error("Create a revised private link before editing this offer");
+  validateOfferPricing(payload);
   const eventType=payload.type==="baptism"?"baptism":"wedding";const language=payload.lang==="gr"?"gr":"en";
   const clientName=typeof payload.n==="string"?payload.n:null;const clientEmail=typeof payload.clientEmail==="string"?payload.clientEmail:null;
-  await getDatabase().execute("UPDATE offers SET event_type=?,language=?,client_name=?,client_email=?,payload=?,updated_at=CURRENT_TIMESTAMP WHERE slug=?",[eventType,language,clientName,clientEmail,JSON.stringify(payload),slug]);
-  await event(slug,"edited");
+  const connection=await getDatabase().getConnection();
+  try{
+    await connection.beginTransaction();
+    const [rows]=await connection.query<OfferRow[]>("SELECT * FROM offers WHERE slug=? FOR UPDATE",[slug]);
+    const offer=rows[0];if(!offer)throw new Error("Offer not found");
+    if(!(["draft","revoked"] as OfferStatus[]).includes(offer.status))throw new Error("Create a revised private link before editing this offer");
+    await connection.execute("UPDATE offers SET event_type=?,language=?,client_name=?,client_email=?,payload=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','revoked')",[eventType,language,clientName,clientEmail,JSON.stringify(payload),offer.id]);
+    await connection.execute("INSERT INTO offer_events (offer_id,event_type,metadata) VALUES (?,'edited',NULL)",[offer.id]);
+    await connection.commit();
+  }catch(error){await connection.rollback();throw error}finally{connection.release()}
 }
 export async function deleteOffer(slug:string){
   const connection=await getDatabase().getConnection();
@@ -55,9 +63,13 @@ export async function deleteOffer(slug:string){
   }catch(error){await connection.rollback();throw error}finally{connection.release()}
 }
 export async function markOfferSent(slug:string){
-  const offer=await getAdminOffer(slug);if(!offer)throw new Error("Offer not found");
-  if(!(["draft","sent","viewed"] as OfferStatus[]).includes(offer.status))throw new Error(`A ${offer.status} offer cannot be marked as sent.`);
-  await getDatabase().execute(`UPDATE offers o
+  const connection=await getDatabase().getConnection();
+  try{
+    await connection.beginTransaction();
+    const [rows]=await connection.query<OfferRow[]>("SELECT * FROM offers WHERE slug=? FOR UPDATE",[slug]);
+    const offer=rows[0];if(!offer)throw new Error("Offer not found");
+    if(!(["draft","sent","viewed"] as OfferStatus[]).includes(offer.status))throw new Error(`A ${offer.status} offer cannot be marked as sent.`);
+    await connection.execute(`UPDATE offers o
     LEFT JOIN (
       SELECT offer_id,MIN(sent_at) AS first_sent_at
       FROM email_deliveries
@@ -67,10 +79,13 @@ export async function markOfferSent(slug:string){
     SET o.status='sent',
         o.sent_at=COALESCE(o.sent_at,delivery.first_sent_at,CURRENT_TIMESTAMP),
         o.expires_at=DATE_ADD(COALESCE(o.sent_at,delivery.first_sent_at,CURRENT_TIMESTAMP),INTERVAL ${OFFER_VALIDITY_DAYS} DAY)
-    WHERE o.slug=?`,[slug]);
-  const updated=await getAdminOffer(slug);
-  await event(slug,"sent",{expiresAt:updated?.expiresAt,source:offer.status==="draft"&&updated?.sentAt!==offer.sentAt?"delivery-history-reconciled":"admin"});
-  await getDatabase().execute("UPDATE leads l JOIN offers o ON o.lead_id=l.id SET l.status='offer-sent' WHERE o.slug=?",[slug]);
+    WHERE o.id=? AND o.status IN ('draft','sent','viewed')`,[offer.id]);
+    const [updatedRows]=await connection.query<OfferRow[]>("SELECT * FROM offers WHERE id=?",[offer.id]);
+    const updated=map(updatedRows[0]);
+    await connection.execute("INSERT INTO offer_events (offer_id,event_type,metadata) VALUES (?,'sent',?)",[offer.id,JSON.stringify({expiresAt:updated.expiresAt,source:offer.status==="draft"&&updated.sentAt!==iso(offer.sent_at)?"delivery-history-reconciled":"admin"})]);
+    await connection.execute("UPDATE leads l JOIN offers o ON o.lead_id=l.id SET l.status='offer-sent' WHERE o.id=? AND o.status IN ('sent','viewed') AND l.status NOT IN ('converted','accepted','completed','lost')",[offer.id]);
+    await connection.commit();
+  }catch(error){await connection.rollback();throw error}finally{connection.release()}
   await scheduleOfferFollowups(slug);
 }
 export async function revokeOffer(slug:string){await getDatabase().execute("UPDATE offers SET status='revoked' WHERE slug=? AND status<>'accepted'",[slug]);await event(slug,"revoked");await cancelOfferAutomationsBySlug(slug,"Offer revoked")}
@@ -117,7 +132,7 @@ export async function respondToOffer(slug:string,input:{action:"accept"|"revisio
         for(const type of ["questionnaire","contract","invoice"] as const){
           const template=templates.get(type);
           if(!template)throw new OfferAcceptanceError(`The ${type} template is no longer available for this workflow. No client records were created.`);
-          const data=type==="contract"?{language:offer.language,contract_text:contractForWorkflowProfile(offer.event_type,offer.language)}:type==="invoice"?{client_name:input.name,client_email:input.email,collection_name:input.packageName??"Selected collection",collection_hours:String(selected?.h??""),collection_photographers:String(selected?.phot??""),collection_images:String(selected?.img??""),collection_album_prints:String(selected?.bx??""),collection_extras:String(selected?.cs??""),subtotal:collectionPrice,total:collectionPrice,prepaid_amount:"0",balance_due:collectionPrice,installment_1_status:"unpaid",installment_1_amount:collectionPrice,installment_1_due:"",payment_url:""}:{};
+          const data=type==="contract"?{language:offer.language,contract_text:contractForWorkflowProfile(offer.event_type,offer.language),...offerInvoiceTerms(payload,collectionPrice)}:type==="invoice"?{client_name:input.name,client_email:input.email,collection_name:input.packageName??"Selected collection",collection_hours:String(selected?.h??""),collection_photographers:String(selected?.phot??""),collection_images:String(selected?.img??""),collection_album_prints:String(selected?.bx??""),collection_extras:String(selected?.cs??""),subtotal:collectionPrice,total:collectionPrice,prepaid_amount:"0",balance_due:collectionPrice,installment_1_status:"unpaid",installment_1_amount:collectionPrice,installment_1_due:"",payment_url:"",...offerInvoiceTerms(payload,collectionPrice)}:{};
           await connection.execute("INSERT IGNORE INTO lead_document_records (id,lead_id,document_type,template_key,status,document_data) VALUES (?,?,?,?,\"draft\",?)",[randomUUID(),offer.lead_id,type,template,JSON.stringify(data)]);
         }
       }

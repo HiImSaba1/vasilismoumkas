@@ -14,6 +14,30 @@ test.beforeEach(async({context,baseURL})=>{
   await context.addCookies([{name:"moumkas_admin_session",value:`${expires}.${signature}`,url:baseURL,httpOnly:true,sameSite:"Strict"}]);
 });
 
+test("pilot net admin portal and email figures agree without sending",async({page,baseURL})=>{
+  if(!baseURL||!["localhost","127.0.0.1"].includes(new URL(baseURL).hostname))throw Error("Local server required");
+  let posts=0;
+  await page.route("**/*",route=>{
+    if(route.request().method()==="POST"){posts++;return route.abort()}
+    return route.continue();
+  });
+  await page.goto("/admin/verification-invoice-payments?basis=net");
+  const admin=page.locator("[data-admin-invoice]");
+  const portal=page.locator("[data-portal-invoice]");
+  await expect(admin.getByText("€1,984.00",{exact:true})).toBeVisible();
+  await expect(admin.getByText("€1,634.00",{exact:true})).toBeVisible();
+  await expect(admin.locator("[data-finance]")).toContainText("€496.00");
+  await expect(admin.locator("[data-finance]")).toContainText("€146.00");
+  await expect(portal.locator("[data-deposit-due]")).toContainText("€146.00");
+  await expect(page.locator("[data-email-finance]")).toContainText("400€ + 96€ = 496€");
+  await expect(page.locator("[data-email-finance]")).toContainText("1.200€");
+  await admin.getByRole("button",{name:"Record payment",exact:true}).click();
+  await admin.getByRole("button",{name:/Use remaining deposit/}).click();
+  await expect(admin.locator('input[name="amount"]')).toHaveValue("146");
+  expect(posts).toBe(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test("pilot publication previews stay separate and expire on edit",async({page,baseURL,isMobile})=>{
   if(!baseURL || !["localhost","127.0.0.1"].includes(new URL(baseURL).hostname)) throw new Error("Local server required");
   await page.goto("/admin/verification-invoice-payments");

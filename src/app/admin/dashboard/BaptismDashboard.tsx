@@ -77,6 +77,9 @@ export default function BaptismAdminDashboard({ onBack, initialLead }: BaptismDa
     const submittedDate = parseISO(getVal("date"));
     const offerData = {
       type: "baptism",
+      pricing_basis: "net",
+      vat_rate: 24,
+      deposit_percentage: 25,
       leadId: initialLead?.id,
       clientEmail: initialLead?.email,
       lang,
@@ -232,7 +235,7 @@ function BaptismCollectionInputs({ num, title, price, hours, imgs, box, services
   return (
     <div className="anim-card border border-ink-black/60 p-4 lg:p-4 bg-soft-yellow/40 space-y-4">
       <InputGroup label={lang === "gr" ? "Όνομα Συλλογής" : "Collection Name"} name={`ph${num}`} def={title} />
-      <InputGroup label={lang === "gr" ? "Τιμή" : "Price"} name={`p${num}`} def={price} />
+      <InputGroup label={lang === "gr" ? "ΚΑΘΑΡΗ ΤΙΜΗ (+24% ΦΠΑ)" : "NET price (+24% VAT)"} name={`p${num}`} def={price} />
       <InputGroup label={lang === "gr" ? "Ώρες" : "Hours"} name={`h${num}`} def={hours} />
       <InputGroup label={lang === "gr" ? "Φωτογραφίες" : "Images"} name={`img${num}`} def={imgs} />
       <InputGroup label={lang === "gr" ? "Κουτί (Εκτυπώσεις)" : "Box Prints (e.g. 50)"} name={`bx${num}`} def={box} />

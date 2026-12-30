@@ -84,9 +84,13 @@ const run=(bin,args)=>spawnSync(bin,args,{encoding:"utf8",timeout:15000,
 const cli=["mariadb","mysql"].find(bin=>run(bin,["--no-defaults","--version"]).status===0);
 if(!cli){console.error("No MariaDB/MySQL CLI available in SSH. Use phpMyAdmin for diagnosis.");process.exit(1)}
 const required={
- invoice_payments:"client_id,invoice_document_id,amount,voided_at",
+ invoice_payments:"id,client_id,invoice_document_id,amount,paid_at,payment_method,reference,note,voided_at,void_reason",
+ email_deliveries:"id,template_id,lead_id,client_id,offer_id,recipient,rendered_subject,rendered_html,rendered_text,idempotency_key,status,attempts,failure_reason,provider_message_id,sent_at",
+ automation_jobs:"id,job_key,job_type,lead_id,client_id,offer_id,template_id,send_mode,timezone,scheduled_for,preview_notified_at,status,attempts,payload,locked_at,completed_at,last_error",
+ email_template_variants:"template_id,event_type,locale,name,subject,body_html,body_text,header_image,allowed_placeholders,is_active,version",
+ lead_document_records:"id,lead_id,document_type,template_key,status,document_data",
  extra_service_catalog:"catalog_key",
- client_extra_services:"client_id,quantity,unit_price,vat_rate,price_includes_vat,status",
+ client_extra_services:"id,client_id,quantity,unit_price,vat_rate,price_includes_vat,status,title_el,title_en,coverage_scope",
  collaborators:"id",client_team_assignments:"client_id,collaborator_id",
  client_publications:"client_id,kind,revision,stage,content,previous_record,created_at"
 };
@@ -122,6 +126,19 @@ for(const [table,list] of Object.entries(required)){
  console.log(missing.length?"MISSING - "+table+": "+missing.join(", "):"PASS - "+table);
  if(missing.length)process.exitCode=1;
 }
+// A column alone does not provide delivery deduplication: require a UNIQUE
+// single-column idempotency key (a composite unique index is insufficient).
+const indexes=query("SELECT TABLE_NAME,INDEX_NAME,NON_UNIQUE,SEQ_IN_INDEX,COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME,INDEX_NAME,SEQ_IN_INDEX");
+const keys=new Map();
+for(const line of indexes){
+ const [table,name,nonUnique,,column]=line.split("\t");
+ if(table!=="email_deliveries"||nonUnique!=="0")continue;
+ const key=table+"\t"+name;
+ keys.set(key,[...(keys.get(key)||[]),column]);
+}
+const uniqueDeliveryKey=[...keys.values()].some(columns=>columns.length===1&&columns[0]==="idempotency_key");
+console.log(uniqueDeliveryKey?"PASS - unique delivery idempotency index":"MISSING - UNIQUE single-column email_deliveries.idempotency_key index");
+if(!uniqueDeliveryKey)process.exitCode=1;
 JS
 '@
 if($Apply033){$schemaCheck=$schemaCheck.Replace("const apply033=false;","const apply033=true;")}

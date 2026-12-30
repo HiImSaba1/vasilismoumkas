@@ -16,7 +16,7 @@ const navigationSection = {
   title:"Finding your way",
   intro:"Open a group to see its tools. Create Offer stays above the groups.",
   qa:[
-    ["How do I record a deposit?","Enter the collection including VAT without extras. Agreed extras are added once. A 25% deposit on €1,600 is €400 including VAT. After €350 is recorded the shortcut suggests €50. Record only money received. Review published documents after changes."],
+    ["How do I record a deposit?","For new NET terms, enter the collection excluding VAT and extras. €1,600 net + 24% VAT = €1,984. A 25% deposit is €400 + €96 VAT = €496; after €350 received, €146 deposit remains and the gross balance is €1,634. Unmarked legacy records keep their saved inclusive basis. Changing basis requires a confirmed revision. Record only money received and review published documents before sending."],
     ["How do I publish changes?","Open the client and choose Contract, Client portal or Invoice. Save a private draft, preview the changes and publish only that section. Publishing does not send an email. Record payments separately."],
     ["Where do I start?","Work center shows daily tasks and journeys. Clients & sales has leads, offers, clients and onboarding. Event planning has calendars, timelines and collaborators."],
     ["Where are the other tools?","Communication & templates contains templates and automations. Website & Portfolio contains content and SEO. Help contains the Guide and health checks."],

@@ -1,0 +1,14 @@
+$ErrorActionPreference = "Stop"
+Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+$result = Join-Path (Get-Location) "artifacts/verification/pilot-16-results.txt"
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $result) | Out-Null
+Start-Transcript -Path $result -Force
+try {
+    foreach ($script in @("pilot-14-rendered-005.cjs", "pilot-15-email-visual.cjs", "pilot-04-worker.cjs")) {
+        & node (Join-Path "scripts" $script)
+        if ($LASTEXITCODE -ne 0) { throw "$script failed. No deployment attempted." }
+    }
+    & npx tsc --noEmit
+    if ($LASTEXITCODE -ne 0) { throw "TypeScript failed" }
+    Write-Host "PASS - Pilot16 regenerated Template005 captures, asset guards and worker regressions. Visual acceptance and real email-client checks remain pending."
+} finally { Stop-Transcript }

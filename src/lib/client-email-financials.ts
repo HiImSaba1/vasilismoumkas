@@ -11,12 +11,16 @@ export function clientEmailFinancialValues(figures?:ReturnType<typeof invoiceFig
 export function withClientFinancialParagraph(template:EmailTemplate):EmailTemplate{
   if(template.id!=="005")return template;
   const structured=readEmailComposition(template.bodyText);
-  if(structured){const updated=withClientFinancialParagraph({...template,bodyText:structured.introduction});return{...template,bodyText:serializeEmailComposition({...structured,introduction:updated.bodyText})}}
+  if(structured){
+    const updated=withClientFinancialParagraph({...template,bodyText:structured.introduction});
+    const buttonLabel=template.locale==="el"&&structured.buttonLabel.trim()==="View Client Portal"
+      ?"Προβολή Client Portal":structured.buttonLabel;
+    return{...updated,bodyText:serializeEmailComposition({...structured,buttonLabel,introduction:updated.bodyText})};
+  }
   const greek=template.locale==="el";
-  const event=template.eventType==="baptism"?(greek?"βάπτισης":"baptism"):(greek?"γάμου":"wedding");
   const paragraph=greek
-    ?`Για την οριστική κράτηση της ημερομηνίας απαιτείται προκαταβολή {{deposit_percent}} επί της συλλογής, η οποία υπολογίζεται ως εξής:\n\nΚαθαρή αξία προκαταβολής: {{deposit_net_amount}}\nΦΠΑ {{vat_rate}}: {{deposit_vat_amount}}\nΣυνολικό ποσό προκαταβολής: {{deposit_total_amount}}\n\nΤο υπόλοιπο της καθαρής αξίας ανέρχεται στα {{remaining_net_amount}}. Με την ολοκλήρωση της προκαταβολής, η ημερομηνία της ${event} θα δεσμευτεί οριστικά στο ημερολόγιό μου.`
-    :`To reserve your date, a {{deposit_percent}} deposit on the collection is required and is calculated as follows:\n\nNet deposit amount: {{deposit_net_amount}}\nVAT {{vat_rate}}: {{deposit_vat_amount}}\nTotal deposit amount: {{deposit_total_amount}}\n\nThe remaining net amount is {{remaining_net_amount}}. Once the deposit has been received, your ${event} date will be officially reserved in my calendar.`;
+    ?`Για την οριστική κράτηση της ημερομηνίας απαιτείται προκαταβολή {{deposit_percent}} επί της συλλογής, η οποία υπολογίζεται ως εξής:\n\nΚαθαρή αξία προκαταβολής: {{deposit_net_amount}}\n\nΦΠΑ {{vat_rate}}: {{deposit_vat_amount}}\n\nΣυνολικό ποσό προκαταβολής: {{deposit_total_amount}}\n\nΜπορείτε να δείτε τις καταχωρημένες πληρωμές και το τρέχον υπόλοιπο στο προσωπικό σας Client Portal.`
+    :`To reserve your date, a {{deposit_percent}} deposit on the collection is required and is calculated as follows:\n\nNet deposit amount: {{deposit_net_amount}}\n\nVAT {{vat_rate}}: {{deposit_vat_amount}}\n\nTotal deposit amount: {{deposit_total_amount}}\n\nYou can view recorded payments and your current balance in your personal Client Portal.`;
   const body=template.bodyText;
   const starts=["Για την οριστική κράτηση της ημερομηνίας","To reserve your date, a"];
   const start=starts.map(value=>body.indexOf(value)).filter(index=>index>=0).sort((a,b)=>a-b)[0]??-1;

@@ -89,7 +89,7 @@ function bodyHtml(bodyText:string,options:EmailRenderOptions){
     if(portalUrl&&trimmed.includes(portalUrl)&&!used.has("portal")){
       used.add("portal");
       const remaining=trimmed.replace(portalUrl,"").trim();
-      return `${remaining?`<p style="margin:0 0 18px;text-align:center">${paragraphHtml(remaining)}</p>`:""}${button("View Client Portal",portalUrl)}`;
+      return `${remaining?`<p style="margin:0 0 18px;text-align:center">${paragraphHtml(remaining)}</p>`:""}${button(options.locale==="el"?"Προβολή Client Portal":"View Client Portal",portalUrl)}`;
     }
     if(galleryUrl&&trimmed.includes(galleryUrl)&&!used.has("gallery")){
       used.add("gallery");
